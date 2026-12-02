@@ -1,25 +1,13 @@
-# [DEPRECATED] V2C Trydan
+# [En pruebas] V2C Trydan
 
-> **Notice:** This project is no longer maintained.
+> **Notice:** This project is for testing only.
 
-## Status: Discontinued
-Due to a hardware failure on the specific device this project was developed for, I am unable to continue testing, debugging, or providing updates. As I no longer have access to the physical environment required for development, this repository has been archived.
+## Status: Testing
+Es un clon de la versión de Rain1971 modificado para probar. No para uso diario.
 
-### Can I still use this?
-Yes! The code remains available for educational purposes or as a reference. You are welcome to:
-* **Fork** the repository if you wish to continue development on your own.
-* Use the existing code under the project's license.
-
-Thank you to everyone who showed interest or contributed to this project.
 
 # CAR CHARGER V2C trydan component for HOME ASSISTANT
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Default-orange.svg)](https://github.com/hacs/integration)
-[![GitHub release](https://img.shields.io/github/release/Rain1971/V2C_trydant.svg)](https://GitHub.com//Rain1971/V2C_trydant/releases/)
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://github.com/Rain1971/V2C_trydant/blob/main/README.md)
-[![es](https://img.shields.io/badge/lang-es-yellow.svg)](https://github.com/Rain1971/V2C_trydant/blob/main/README.es.md)
-
-This integration exposes the information and functions made available by [V2C trydan](https://v2charge.com/trydan/) directly via http interface in Home Assistant.
 
 # Prerequisites
 
@@ -35,7 +23,7 @@ If you want to use the price-based load control feature, you must install the fo
 
 # Setup:
 
-* Add this repository in HACS ( [https://github.com/Rain1971/V2C_trydant.git](https://github.com/Rain1971/V2C_trydant.git) )
+* Add this repository in HACS ( [https://github.com/drsugranes/V2C_trydant.git](https://github.com/drsugranes/V2C_trydant.git) )
 
 <img src="./images/install1.png" width="300">
 
@@ -120,8 +108,8 @@ mode: single
 
 # SCREEN Examples:
 
-* Use [example.yaml](https://raw.githubusercontent.com/Rain1971/V2C_trydant/main/lovelance/example.yaml)
-* For pvpc Control [example_pvpc.yaml](https://raw.githubusercontent.com/Rain1971/V2C_trydant/main/lovelance/example_pvpc.yaml)
-* For pvpc Control, compacted version [example_pvpc_compact.yaml](https://raw.githubusercontent.com/Rain1971/V2C_trydant/main/lovelance/example_pvpc_compact.yaml)
+* Use [example.yaml](https://raw.githubusercontent.com/drsugranes/V2C_trydant/main/lovelance/example.yaml)
+* For pvpc Control [example_pvpc.yaml](https://raw.githubusercontent.com/drsugranes/V2C_trydant/main/lovelance/example_pvpc.yaml)
+* For pvpc Control, compacted version [example_pvpc_compact.yaml](https://raw.githubusercontent.com/drsugranes/V2C_trydant/main/lovelance/example_pvpc_compact.yaml)
 
 ![Charts](./images/example_pvpc_compact.png)
