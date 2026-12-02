@@ -32,7 +32,7 @@ Si quieres usar la función de control de carga basada en el precio, debes insta
 
 # Instalación:
 
-* Añade este repositorio en HACS ( [https://github.com/Rain1971/V2C_trydant.git](https://github.com/Rain1971/V2C_trydant.git) )
+* Añade este repositorio en HACS ( [https://github.com/drsugranes/V2C_trydant.git](https://github.com/drsugranes/V2C_trydant.git) )
 ![Charts](./images/install1.png)
 ![Charts](./images/install2.png)
 * Reinicia Home Assistant
@@ -112,8 +112,8 @@ mode: single
 
 # Ejemplos PANTALLA:
 
-* Usa [example.yaml](https://raw.githubusercontent.com/Rain1971/V2C_trydant/main/lovelance/example.yaml)
-* Para Control pvpc [example_pvpc.yaml](https://raw.githubusercontent.com/Rain1971/V2C_trydant/main/lovelance/example_pvpc.yaml)
-* Para Control pvpc, version compacta [example_pvpc_compact.yaml](https://raw.githubusercontent.com/Rain1971/V2C_trydant/main/lovelance/example_pvpc_compact.yaml)
+* Usa [example.yaml](https://raw.githubusercontent.com/drsugranes/V2C_trydant/main/lovelance/example.yaml)
+* Para Control pvpc [example_pvpc.yaml](https://raw.githubusercontent.com/drsugranes/V2C_trydant/main/lovelance/example_pvpc.yaml)
+* Para Control pvpc, version compacta [example_pvpc_compact.yaml](https://raw.githubusercontent.com/drsugranes/V2C_trydant/main/lovelance/example_pvpc_compact.yaml)
 
 ![Charts](./images/example_pvpc_compact.png)
