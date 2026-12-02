@@ -1,4 +1,4 @@
-# [DEPRECATED] V2C Trydan
+# [En pruebas] V2C Trydan
 
 > **Aviso:** Este proyecto ya no cuenta con soporte ni mantenimiento.
 
