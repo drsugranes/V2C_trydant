@@ -1,16 +1,15 @@
 # [En pruebas] V2C Trydan
 
-> **Aviso:** Este proyecto ya no cuenta con soporte ni mantenimiento.
+> **Aviso:** Este proyecto está en pruebas y no cuenta con soporte ni mantenimiento.
 
-## Estado: Discontinuado
-Debido a un fallo de hardware en el dispositivo específico para el cual se desarrolló este proyecto, me es imposible continuar realizando pruebas, depuraciones o publicar actualizaciones. Al no tener ya acceso al entorno físico necesario para el desarrollo, este repositorio ha sido archivado.
+## ¿Te funciona muy lenta la aplicación porque no tienes buena red?
+Por defecto el sistema funciona a través de la nube, por lo que constantemente envía tus datos que, seguridad y privacidad aparte, ralentiza mucho el funcionamiento y la respuesta con redes congestionadas o con poca cobertura. La solución: corta la salida a internet y manéjalo de manera local. Eso sí, o conectas con la aplicación por bluetooth (y con conexión y vuelve a enviar tus datos) o pierdes funcionalidad.
 
-### ¿Puedo seguir usándolo?
-¡Sí! El código permanece disponible con fines educativos o como referencia. Eres libre de:
-* Hacer un **Fork** del repositorio si deseas continuar el desarrollo por tu cuenta.
-* Utilizar el código existente bajo los términos de la licencia del proyecto.
+## Objetivo:
+Continuar usando el cargador con toda funcionalidad pero sin conectarlo a la nube.
 
-Gracias a todos los que mostraron interés o contribuyeron a este proyecto.
+### Parte de una copia de Rain1971
+Por lo que gracias a el y todos los que mostraron interés o contribuyeron a este proyecto.
 
 # CARGADOR DE COCHE V2C TRYDAN para HOME ASSISTANT
 
