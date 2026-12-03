@@ -8,6 +8,7 @@ import logging
 import aiohttp
 
 from .coordinator import V2CtrydanDataUpdateCoordinator
+from .contracted_power_scheduler import async_start as start_contracted_power_scheduler
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,6 +61,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Programador de la potencia contratada por franjas (lun-vie 00:00 y 07:55)
+    hass.data[DOMAIN].setdefault("_scheduler_stops", {})
+    hass.data[DOMAIN]["_scheduler_stops"][entry.entry_id] = start_contracted_power_scheduler(
+        hass, ip_address
+    )
 
     async def set_min_intensity(call: ServiceCall):
         #_LOGGER.debug("min_intensity service called")
@@ -186,7 +193,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     
     if unload_ok:
         hass.data[DOMAIN].pop(entry.entry_id, None)
-        
+        stops = hass.data[DOMAIN].get("_scheduler_stops", {})
+        if entry.entry_id in stops:
+            stops[entry.entry_id]()
+            stops.pop(entry.entry_id)
+
     return unload_ok
 
 async def async_set_min_intensity(hass: HomeAssistant, ip_address: str, min_intensity: int):
