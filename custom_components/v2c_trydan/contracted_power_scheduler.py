@@ -190,7 +190,12 @@ async def _resolve_watts_entry(hass: HomeAssistant, entry: dict) -> int:
 
 
 async def _write_contracted_power(hass: HomeAssistant, ip: str, watts: int) -> object:
-    """Escribe ContractedPower y lo confirma leyendo RealTimeData."""
+    """Escribe ContractedPower.
+
+    Devuelve el valor confirmado por lectura; None si la escritura fue
+    aceptada por el cargador pero la lectura de confirmacion fallo (aviso en
+    log). Lanza solo si la propia escritura fallo.
+    """
     session = async_get_clientsession(hass)
     url = f"http://{ip}/write/ContractedPower={watts}"
     async with session.get(url, timeout=_TIMEOUT) as response:
@@ -198,10 +203,17 @@ async def _write_contracted_power(hass: HomeAssistant, ip: str, watts: int) -> o
         if (await response.text()).strip().upper() == "ERROR":
             raise RuntimeError("el cargador devolvio ERROR")
 
-    async with session.get(f"http://{ip}/RealTimeData", timeout=_TIMEOUT) as response:
-        response.raise_for_status()
-        data = arreglar_json_invalido(await response.text())
-    return data.get("ContractedPower")
+    try:
+        async with session.get(f"http://{ip}/RealTimeData", timeout=_TIMEOUT) as response:
+            response.raise_for_status()
+            data = arreglar_json_invalido(await response.text())
+        return data.get("ContractedPower")
+    except Exception as exc:  # noqa: BLE001 - la escritura si llego
+        _LOGGER.warning(
+            "Escritura HTTP de ContractedPower=%d W aceptada, pero no se pudo "
+            "confirmar por lectura (%s)", watts, exc,
+        )
+        return None
 
 
 async def _apply_contracted_power(hass: HomeAssistant, ip: str, modbus: dict | None,
@@ -223,7 +235,10 @@ async def _apply_contracted_power(hass: HomeAssistant, ip: str, modbus: dict | N
 
     via = "HTTP"
     if result is not None:
-        _LOGGER.warning("Modbus no pudo fijar ContractedPower: %s", result["error"])
+        _LOGGER.warning(
+            "Modbus %s:%s (unit %s) no pudo fijar ContractedPower: %s",
+            modbus.get("host"), modbus.get("port"), modbus.get("unit", 20), result["error"],
+        )
         via = f"HTTP, tras fallo de Modbus: {result['error']}"
     try:
         actual = await _write_contracted_power(hass, ip, watts)
@@ -238,7 +253,12 @@ async def _apply_contracted_power(hass: HomeAssistant, ip: str, modbus: dict | N
                 "No se pudo fijar ContractedPower en la franja %s: %s", label, exc
             )
         return
-    if actual is not None and int(float(actual)) != watts:
+    if actual is None:
+        _LOGGER.info(
+            "ContractedPower fijado a %s W (franja %s, %s; escritura aceptada, "
+            "sin confirmacion por lectura)", watts, label, via,
+        )
+    elif int(float(actual)) != watts:
         _LOGGER.warning(
             "ContractedPower pedido %s W, el cargador confirma %s W (%s)",
             watts, actual, via,

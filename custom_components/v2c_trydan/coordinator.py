@@ -20,6 +20,7 @@ def arreglar_json_invalido(json_str: str) -> dict:
     - Duplicated FirmwareVersion fields
     - Missing quotes on version numbers
     - Malformed structure
+    - Comas dobles por respuesta corrompida (WiFi): "ChargeMode":0,,"ReadyState"
     """
     # Remove duplicate FirmwareVersion fields (keep the last one)
     firmware_pattern = r'"FirmwareVersion":"[^"]*",'
@@ -32,6 +33,9 @@ def arreglar_json_invalido(json_str: str) -> dict:
     # Fix version numbers without quotes
     cadena = json_str.replace("1.6.13", "\"1.6.13\"")
     json_str_arreglado = cadena.replace("\"ReadyState\":", ",\"ReadyState\":")
+    # Respuestas corrompidas (WiFi) con comas dobles o triples: normalizar a una.
+    # (El fix anterior podia generar ",," sobre un JSON ya con coma extra.)
+    json_str_arreglado = re.sub(r",\s*,+", ",", json_str_arreglado)
     
     try:
         return json.loads(json_str_arreglado)
