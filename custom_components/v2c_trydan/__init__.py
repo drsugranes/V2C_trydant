@@ -10,9 +10,9 @@ import aiohttp
 from .coordinator import V2CtrydanDataUpdateCoordinator
 from .contracted_power_scheduler import async_start as start_contracted_power_scheduler
 
-_LOGGER = logging.getLogger(__name__)
+from .const import DOMAIN, CONF_DR134_HOST, CONF_DR134_PORT, DR134_HOST_DEFAULT, DR134_PORT_DEFAULT
 
-DOMAIN = "v2c_trydan"
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.NUMBER, Platform.SELECT]
 
@@ -63,9 +63,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     # Programador de la potencia contratada por franjas (lun-vie 00:00 y 07:55)
+    # Vias: Modbus RTU/TCP por el conversor (cable) y, de reserva, HTTP del cargador.
+    modbus_cfg = {
+        "host": entry.data.get(CONF_DR134_HOST) or DR134_HOST_DEFAULT,
+        "port": int(entry.data.get(CONF_DR134_PORT) or DR134_PORT_DEFAULT),
+    }
     hass.data[DOMAIN].setdefault("_scheduler_stops", {})
     hass.data[DOMAIN]["_scheduler_stops"][entry.entry_id] = start_contracted_power_scheduler(
-        hass, ip_address
+        hass, ip_address, modbus=modbus_cfg
     )
 
     async def set_min_intensity(call: ServiceCall):

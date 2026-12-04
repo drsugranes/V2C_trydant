@@ -3,7 +3,7 @@
 > **Notice:** This project is for testing only.
 
 ## Status: Testing
-Es un clon de la versión de Rain1971 modificado para probar. No para uso diario.
+Basado en el trabajo de Rain1971, modificado y apoyado por un agente IA con OpenClaw.
 
 
 # CAR CHARGER V2C trydan component for HOME ASSISTANT
@@ -35,6 +35,14 @@ If you want to use the price-based load control feature, you must install the fo
 <img src="./images/install4.png" width="350">
 
 * Add integration and put there your device IP
+
+## Programador de potencia contratada (v0.0.4+)
+
+- Franjas por defecto (lunes a viernes): 00:00 y 07:55, editables en `contracted_power_scheduler.py` (CONTRACTED_POWER_SCHEDULE).
+- Vía principal: Modbus RTU sobre TCP a través del conversor RS485/Ethernet (DR134), registro 6021 con eco 3029. Camina por cable, sin tocar la WiFi del cargador.
+- Vía de reserva: HTTP local del cargador (si Modbus falla o no se configura).
+- Opcional en la configuración de la integración: IP y puerto del DR134 (por defecto 10.10.1.10:502).
+- Ojo: con modo FV Exclusivo o Timed Power activo el cargador acepta 6021 pero no lo aplica y el eco 3029 devuelve -1; el log lo distingue de un fallo real.
 * Go to the v2C integration. Now, there are 29 entities. Press on settings and set:
    - kWh x 100Km of your car (default: 20.8 kWh/100km)
    - Sensor.pvpc  ->( add this only if you want to control your car charge based on the price of electricity. See PVPC Hourly Pricing Card )

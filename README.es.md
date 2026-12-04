@@ -8,15 +8,15 @@ Por defecto el sistema funciona a través de la nube, por lo que constantemente 
 ## Objetivo:
 Continuar usando el cargador con toda funcionalidad pero sin conectarlo a la nube.
 
-### Parte de una copia de Rain1971
-Por lo que gracias a el y todos los que mostraron interés o contribuyeron a este proyecto.
+### Basado en el trabajo de Rain1971
+Modificado y apoyado por un agente IA con OpenClaw. Gracias a Rain1971 y a todos los que contribuyeron al proyecto original.
 
 # CARGADOR DE COCHE V2C TRYDAN para HOME ASSISTANT
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Default-orange.svg)](https://github.com/hacs/integration)
-[![GitHub release](https://img.shields.io/github/release/Rain1971/V2C_trydant.svg)](https://GitHub.com//Rain1971/V2C_trydant/releases/)
-[![en](https://img.shields.io/badge/lang-en-red.svg)](https://github.com/Rain1971/V2C_trydant/blob/main/README.md)
-[![es](https://img.shields.io/badge/lang-es-yellow.svg)](https://github.com/Rain1971/V2C_trydant/blob/main/README.es.md)
+[![GitHub release](https://img.shields.io/github/release/drsugranes/V2C_trydant.svg)](https://GitHub.com//drsugranes/V2C_trydant/releases/)
+[![en](https://img.shields.io/badge/lang-en-red.svg)](https://github.com/drsugranes/V2C_trydant/blob/main/README.md)
+[![es](https://img.shields.io/badge/lang-es-yellow.svg)](https://github.com/drsugranes/V2C_trydant/blob/main/README.es.md)
 
 Esta integración expone la información y funciones disponibles en [V2C trydan](https://v2charge.com/trydan/) directamente a través de la interfaz http en Home Assistant.
 

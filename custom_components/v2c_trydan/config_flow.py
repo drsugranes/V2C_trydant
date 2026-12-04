@@ -6,11 +6,21 @@ from homeassistant.helpers import config_validation as cv
 import aiohttp
 import asyncio
 
-from .const import DOMAIN, CONF_KWH_PER_100KM, CONF_PRECIO_LUZ
+from .const import DOMAIN, CONF_IP_ADDRESS, CONF_KWH_PER_100KM, CONF_PRECIO_LUZ, CONF_DR134_HOST, CONF_DR134_PORT, DR134_HOST_DEFAULT, DR134_PORT_DEFAULT
 
 DATA_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_IP_ADDRESS, description={"suggested_value": "IP trydan"}): str,
+        vol.Optional(
+            CONF_DR134_HOST,
+            description={
+                "suggested_value": DR134_HOST_DEFAULT,
+                "description": "IP del conversor RTU/TCP (DR134); vacio = usar solo HTTP",
+            },
+        ): str,
+        vol.Optional(
+            CONF_DR134_PORT, description={"suggested_value": DR134_PORT_DEFAULT}
+        ): vol.Coerce(int),
     }
 )
 

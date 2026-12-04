@@ -3,3 +3,7 @@ CONF_IP_ADDRESS = "ip_address"
 CONF_KWH_PER_100KM = "kwh_per_100km"
 CONF_KM_TO_CHARGE = "km_to_charge"
 CONF_PRECIO_LUZ = "precio_luz"
+CONF_DR134_HOST = "dr134_host"
+CONF_DR134_PORT = "dr134_port"
+DR134_HOST_DEFAULT = "10.10.1.10"
+DR134_PORT_DEFAULT = 502
