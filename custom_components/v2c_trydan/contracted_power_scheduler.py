@@ -25,6 +25,11 @@ Nota: con modo FV Exclusivo o Timed Power activo el firmware acepta 6021
 pero no lo aplica, y el eco 3029 devuelve -1; el log lo distingue de un
 fallo real de la escritura.
 
+Nota v0.0.9: el firmware 2.5.1 ecoea la escritura a 6021 enmascarada a
+8 bits (3200 -> 128, 2950 -> 134, 3300 -> 228) aunque la ACKea. La
+confirmacion la hace el readback 3029; si este contradice el pedido, se
+cuenta como fallo y se pasa a la reserva HTTP.
+
 Nota de API: homeassistant.helpers.event.async_track_point_in_time(hass,
 action, point_in_time) dispara UNA sola vez, por lo que cada fuego se
 rearma para el dia siguiente.
@@ -268,29 +273,33 @@ async def _apply_contracted_power(hass: HomeAssistant, ip: str, modbus: dict | N
 
 
 def _report_modbus(label: str, watts: int, result: dict) -> None:
-    """Loguea el resultado del write por Modbus con el eco 3029."""
+    """Loguea el resultado de la escritura por Modbus.
+
+    set_contracted_power ya garantiza: readback None (no pudo leerse),
+    negativo (firmware no lo aplica) o dentro de la tolerancia.
+    """
     readback = result["readback"]
+    echo = result.get("echo")
+    note = ""
+    if echo is not None and echo != int(watts):
+        note = (f"; aviso: eco 6021 devolvio {echo} (firmware 2.5.1 enmascara"
+                f" la escritura a 8 bits)")
     if readback is None:
         _LOGGER.info(
-            "ContractedPower fijado a %s W (franja %s, Modbus; eco 3029 sin leer)",
-            watts, label,
+            "ContractedPower fijado a %s W (franja %s, Modbus; eco 3029 sin leer)%s",
+            watts, label, note,
         )
     elif float(readback) < 0:
         _LOGGER.warning(
             "ContractedPower escrito a %s W (franja %s, Modbus), pero el eco 3029 "
             "devuelve %s: el firmware no lo esta aplicando (modo FV Exclusivo o "
-            "Timed Power activo, o eco no fiable por Modbus)",
-            watts, label, readback,
-        )
-    elif abs(float(readback) - watts) < 0.5:
-        _LOGGER.info(
-            "ContractedPower fijado a %s W (franja %s, Modbus; eco 3029: %s)",
-            watts, label, int(readback),
+            "Timed Power activo, o eco no fiable por Modbus)%s",
+            watts, label, readback, note,
         )
     else:
-        _LOGGER.warning(
-            "ContractedPower pedido %s W, el eco 3029 por Modbus indica %s (franja %s)",
-            watts, readback, label,
+        _LOGGER.info(
+            "ContractedPower fijado a %s W (franja %s, Modbus; eco 3029: %s)%s",
+            watts, label, int(readback), note,
         )
 
 
