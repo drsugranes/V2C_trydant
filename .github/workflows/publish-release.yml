@@ -33,29 +33,23 @@ jobs:
           if [ "$TAG" = "v0.0.10" ]; then
             BODY='## v0.0.10
 
-### La unidad del registro 6021 en firmware 2.5.x (corrige el incidente de los 520000 W)
+            ### La unidad del registro 6021 en firmware 2.5.x (corrige el incidente de los 520000 W)
 
-El firmware 2.5.1 interpreta el registro 6021 en **unidades de 100 W**, no en vatios como la hoja de 2.4.4. Escribir 5200 dejaba el cargador en 520000 W.
+            El firmware 2.5.1 interpreta el registro 6021 en **unidades de 100 W**, no en vatios como la hoja de 2.4.4. Escribir 5200 dejaba el cargador en 520000 W.
 
-- La integracion ahora escribe `round(watts/100)` en 6021 (5200 W -> 52).
-- El ACK del registro cuenta como aplicado. El readback 3029 solo es autoridad si cuadra con lo escrito en W o en unidades de 100 W.
-- 3029 = 0 o -1 (documentado en 2.5.x) se trata como no fiable y cuenta el ACK, con aviso en el log.
-- Solo si 3029 contradice el valor en ambas escalas se cae a la via HTTP (vatios).'
+            - La integracion ahora escribe `round(watts/100)` en 6021 (5200 W -> 52).
+            - El ACK del registro cuenta como aplicado. El readback 3029 solo es autoridad si cuadra con lo escrito en W o en unidades de 100 W.
+            - 3029 = 0 o -1 (documentado en 2.5.x) se trata como no fiable y cuenta el ACK, con aviso en el log.
+            - Solo si 3029 contradice el valor en ambas escalas se cae a la via HTTP (vatios).'
           else
             BODY=""
           fi
-          PAYLOAD="$(python3 - "$BODY" "$TAG" <<'EOF'
-import json, sys
-body, tag = sys.argv[1], sys.argv[2]
-d = {"tag_name": tag, "name": tag, "target_commitish": "main",
-     "draft": False, "prerelease": False}
-if body:
-    d["body"] = body
-else:
-    d["generate_body"] = True
-print(json.dumps(d))
-EOF
-          )"
+          if [ -n "$BODY" ]; then
+            printf '%s' "$BODY" > /tmp/body.txt
+            PAYLOAD="$(jq -n --arg t "$TAG" --rawfile b /tmp/body.txt '{tag_name:$t,name:$t,target_commitish:"main",draft:false,prerelease:false,body:$b}')"
+          else
+            PAYLOAD="$(jq -n --arg t "$TAG" '{tag_name:$t,name:$t,target_commitish:"main",draft:false,prerelease:false,generate_body:true}')"
+          fi
           curl -sf -X POST -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            -d "$PAYLOAD" "$API" | python3 -c "import json,sys; r=json.load(sys.stdin); print('Release creada:', r['html_url'])"
+            -d "$PAYLOAD" "$API" | jq -r '"Release creada: " + .html_url'
