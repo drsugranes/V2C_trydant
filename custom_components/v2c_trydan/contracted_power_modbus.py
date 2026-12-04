@@ -19,8 +19,10 @@ from asyncio import get_running_loop, timeout as async_timeout
 
 _LOGGER = logging.getLogger(__name__)
 
-REG_WRITE_CONTRACTED = 0x17A5  # 6021 (W)
+REG_WRITE_CONTRACTED = 0x1785  # 6021 (W) - 0x1785 = 6021 dec (hoja oficial V2C: 6021 | 1785)
 REG_READ_CONTRACTED = 0x0BD5   # 3029 (float, 2 registros)
+assert REG_WRITE_CONTRACTED == 6021, "el registro de escritura debe ser 6021 (0x1785)"
+assert REG_READ_CONTRACTED == 3029, "el registro de lectura debe ser 3029 (0x0BD5)"
 DEFAULT_UNIT = 20
 DEFAULT_TIMEOUT = 4.0
 
