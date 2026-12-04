@@ -10,12 +10,20 @@ Documentado: puede devolver -1 en configuraciones donde la API HTTP devuelve
 el valor guardado (modo Exclusivo o Timed Power activos); en ese caso la
 escritura fue aceptada pero el firmware no la esta aplicando.
 
-Quirk observado en firmware 2.5.1 (2026-12-04): el ACK de la escritura a
-6021 devuelve el valor enmascarado a 8 bits (3200 -> 128, 2950 -> 134,
-3300 -> 228; siempre `watts % 256`), aunque la escritura sí se ACKea. Por
-tanto el eco de escritura NO se usa como confirmacion: la autoridad es el
-readback 3029, con tolerancia de 60 W (el cargador redondea a decenas:
-pedido 2950 -> confirmado 2900 por HTTP).
+Quirk observado en firmware 2.5.1 (2026-12-04):
+1. UNIDAD: el registro 6021 ya no esta en vatios. El valor se interpreta en
+   unidades de 100 W (0.1 kW): escribir 5200 dejo el cargador en 520000 W
+   (visto en la UI del usuario). Evidencia: el JSON interno del firmware usa
+   power:46.0 (=4.6 kW) para el timming, y la clave NVS es maxpower.
+   Correcto: 5200 W -> 52. (En 2.4.4 el valor era en W.)
+2. ECHO: el ACK de la escritura devuelve el valor enmascarado a 8 bits
+   (con la unidad vieja: 3200 -> 128, 2950 -> 134, 3300 -> 228).
+   El eco NO sirve de confirmacion: solo cuenta el ACK del registro.
+3. READBACK 3029: documentado como no fiable en 2.5.x (devuelve 0 o -1
+   segun configuracion). -1 sigue avisando en el log (modo FV Exclusivo o
+   Timed Power activos); 0 se trata como no confirmable. Si devuelve un
+   valor > 0 que no cuadra con lo escrito (ni en W ni en unidades de 100 W),
+   es fallo real y se cae a HTTP.
 
 Sin dependencias externas: solo socket y struct.
 """
@@ -33,10 +41,12 @@ assert REG_READ_CONTRACTED == 3029, "el registro de lectura debe ser 3029 (0x0BD
 DEFAULT_UNIT = 20
 DEFAULT_TIMEOUT = 4.0
 
+# fw 2.5.x: 6021 en unidades de 100 W (0.1 kW). 5200 W -> 52.
+# (En 2.4.4 el valor era en W; el cambio de unidad rompio v0.0.8/9.)
+POWER_UNIT_W = 100.0
+
 # El cargador redondea la potencia a decenas de W (pedido 2950 -> confirmado
-# 2900). Para valores >= 1100 W, un valor enmascarado a 8 bits (watts % 256)
-# siempre difiere mas de 60 W del pedido, asi que la tolerancia no puede
-# confundir las dos cosas.
+# 2900). La tolerancia se aplica en la escala del readback que se compara.
 CONFIRM_TOLERANCE_W = 60.0
 
 EXCEPCIONES = {
@@ -104,17 +114,17 @@ async def _request(host: str, port: int, unit: int, func: int, payload: bytes,
     return raw[2:2 + resp_len]
 
 
-async def _write_6021(host: str, port: int, unit: int, watts: int, timeout_s: float) -> int:
-    """Escribe 6021 y devuelve el valor que el cargador ecoea.
+async def _write_6021(host: str, port: int, unit: int, watts: int, timeout_s: float) -> tuple:
+    """Escribe 6021 con el valor convertido a unidades de 100 W (fw 2.5.x).
 
-    Lanza ModbusRTUError solo si el ACK llega de otro registro, con
-    excepcion o trama corrupta. El valor ecoeado NO se exige igual al
-    pedido: el firmware 2.5.1 ecoea `watts % 256` (enmascarado a 8 bits).
+    Devuelve (valor_de_registro, eco). Lanza ModbusRTUError solo si el ACK
+    llega de otro registro, con excepcion o trama corrupta. El valor
+    ecoeado NO se exige igual al enviado: el firmware 2.5.x ecoea 8 bits.
     """
-    value = int(watts)
+    reg_value = int(round(watts / POWER_UNIT_W))
     body = await _request(
         host, port, unit, 0x06,
-        struct.pack(">HH", REG_WRITE_CONTRACTED, value),
+        struct.pack(">HH", REG_WRITE_CONTRACTED, reg_value),
         resp_len=4, timeout_s=timeout_s,
     )
     echo_addr, echo_value = struct.unpack(">HH", body)
@@ -122,7 +132,7 @@ async def _write_6021(host: str, port: int, unit: int, watts: int, timeout_s: fl
         raise ModbusRTUError(
             f"ACK en el registro {echo_addr}, se esperaba {REG_WRITE_CONTRACTED}"
         )
-    return echo_value
+    return reg_value, echo_value
 
 
 async def _read_3029(host: str, port: int, unit: int, timeout_s: float) -> float:
@@ -141,35 +151,38 @@ async def _read_3029(host: str, port: int, unit: int, timeout_s: float) -> float
 async def set_contracted_power(host: str, port: int, watts: int,
                                unit: int = DEFAULT_UNIT,
                                timeout_s: float = DEFAULT_TIMEOUT) -> dict:
-    """Escribe 6021 y lee 3029 de confirmacion.
+    """Escribe 6021 (unidades de 100 W en fw 2.5.x) y consulta 3029.
 
-    Devuelve {"ok": bool, "echo": int | None, "readback": float | None,
-    "error": str | None}.
+    Devuelve {"ok", "reg", "echo", "readback", "error"}.
 
-    - ok=True: el cargador ACKeo la escritura y, si el readback 3029 pudo
-      leerse, confirma el valor pedido (dentro de CONFIRM_TOLERANCE_W). Un
-      readback de -1 sigue contando como aceptado (firmware no lo aplica en
-      modo FV Exclusivo / Timed Power; el programador lo distingue en log).
+    - ok=True: el cargador ACKeo el registro 6021 y, si el readback 3029 dio
+      un valor > 0, cuadra con lo escrito (en W o en unidades de 100 W).
+      Un readback de -1 o 0 se trata como no confirmable (documentado en
+      2.5.x); el programador lo distingue en el log.
     - ok=False: el ACK llego de otro registro, hubo excepcion/trama corrupta,
-      o el readback contradice el valor pedido.
+      o el readback contradice el valor escrito en ambas escalas conocidas.
     Nunca lanza: el programador decide como loguear cada caso.
     """
     try:
-        echo = await _write_6021(host, port, unit, watts, timeout_s)
+        reg_value, echo = await _write_6021(host, port, unit, watts, timeout_s)
     except Exception as exc:  # noqa: BLE001 - se devuelve a quien loguea
-        return {"ok": False, "echo": None, "readback": None, "error": str(exc)}
+        return {"ok": False, "reg": None, "echo": None, "readback": None, "error": str(exc)}
     readback = None
     try:
         readback = await _read_3029(host, port, unit, timeout_s)
     except Exception:  # noqa: BLE001 - la escritura si se ACKeo
         readback = None
-    if (readback is not None and readback >= 0
-            and abs(float(readback) - float(watts)) > CONFIRM_TOLERANCE_W):
-        return {
-            "ok": False, "echo": echo, "readback": readback,
-            "error": (
-                f"escritura ACK (eco 6021: {echo}) pero el readback 3029 da "
-                f"{int(readback)} W en vez de {watts} W"
-            ),
-        }
-    return {"ok": True, "echo": echo, "readback": readback, "error": None}
+    if readback is not None and readback > 0:
+        # 3029 dio un valor: debe cuadrar con lo escrito, en W o en 100 W.
+        tol_w = CONFIRM_TOLERANCE_W
+        tol_u = max(CONFIRM_TOLERANCE_W, 1.0) / POWER_UNIT_W
+        if (abs(float(readback) - float(watts)) > tol_w
+                and abs(float(readback) - float(watts) / POWER_UNIT_W) > tol_u):
+            return {
+                "ok": False, "reg": reg_value, "echo": echo, "readback": readback,
+                "error": (
+                    f"escritura ACK (registro {reg_value}, eco {echo}) pero el "
+                    f"readback 3029 da {readback}, que no cuadra con {watts} W"
+                ),
+            }
+    return {"ok": True, "reg": reg_value, "echo": echo, "readback": readback, "error": None}

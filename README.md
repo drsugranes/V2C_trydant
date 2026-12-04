@@ -39,10 +39,11 @@ If you want to use the price-based load control feature, you must install the fo
 ## Programador de potencia contratada (v0.0.4+)
 
 - Franjas por defecto (lunes a viernes): 00:00 y 07:55, editables en `contracted_power_scheduler.py` (CONTRACTED_POWER_SCHEDULE).
-- Vía principal: Modbus RTU sobre TCP a través del conversor RS485/Ethernet (DR134), registro 6021 con eco 3029. Camina por cable, sin tocar la WiFi del cargador.
+- Vía principal: Modbus RTU sobre TCP a través del conversor RS485/Ethernet (DR134), registro 6021 con confirmación 3029. Camina por cable, sin tocar la WiFi del cargador.
 - Vía de reserva: HTTP local del cargador (si Modbus falla o no se configura).
 - Opcional en la configuración de la integración: IP y puerto del DR134 (por defecto 10.10.1.10:502).
-- Ojo: con modo FV Exclusivo o Timed Power activo el cargador acepta 6021 pero no lo aplica y el eco 3029 devuelve -1; el log lo distingue de un fallo real.
+- **Unidad del registro 6021 (fw 2.5.x):** el firmware 2.5.1 lo interpreta en unidades de 100 W (0.1 kW), no en vatios. La integración convierte sola (5200 W -> 52). En 2.4.4 el valor era en W; escribir 5200 en un 2.5.x dejo el cargador en 520000 W (incidente de 2026-12-04).
+- Ojo: con modo FV Exclusivo o Timed Power activo el cargador acepta 6021 pero no lo aplica y el readback 3029 devuelve -1; el log lo distingue de un fallo real. Un 3029 de 0 se trata como no fiable (documentado en 2.5.x) y cuenta el ACK de la escritura como aplicado; si 3029 devuelve un valor que no cuadra con lo escrito (en W ni en unidades de 100 W) se cae a HTTP.
 * Go to the v2C integration. Now, there are 29 entities. Press on settings and set:
    - kWh x 100Km of your car (default: 20.8 kWh/100km)
    - Sensor.pvpc  ->( add this only if you want to control your car charge based on the price of electricity. See PVPC Hourly Pricing Card )

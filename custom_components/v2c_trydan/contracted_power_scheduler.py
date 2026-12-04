@@ -276,30 +276,31 @@ def _report_modbus(label: str, watts: int, result: dict) -> None:
     """Loguea el resultado de la escritura por Modbus.
 
     set_contracted_power ya garantiza: readback None (no pudo leerse),
-    negativo (firmware no lo aplica) o dentro de la tolerancia.
+    -1 (firmware no lo aplica), 0 (no fiable en 2.5.x, documentado) o un
+    valor consistente con lo escrito (en W o en unidades de 100 W).
     """
     readback = result["readback"]
+    reg = result.get("reg")
     echo = result.get("echo")
-    note = ""
-    if echo is not None and echo != int(watts):
-        note = (f"; aviso: eco 6021 devolvio {echo} (firmware 2.5.1 enmascara"
-                f" la escritura a 8 bits)")
+    base = (f"ContractedPower {watts} W (franja {label}, Modbus; "
+            f"registro 6021 <- {reg}, eco {echo}")
     if readback is None:
-        _LOGGER.info(
-            "ContractedPower fijado a %s W (franja %s, Modbus; eco 3029 sin leer)%s",
-            watts, label, note,
+        _LOGGER.warning(
+            base + "; 3029 sin leer; cuenta el ACK de la escritura como aplicado)",
         )
     elif float(readback) < 0:
         _LOGGER.warning(
-            "ContractedPower escrito a %s W (franja %s, Modbus), pero el eco 3029 "
-            "devuelve %s: el firmware no lo esta aplicando (modo FV Exclusivo o "
-            "Timed Power activo, o eco no fiable por Modbus)%s",
-            watts, label, readback, note,
+            base + f"; 3029: {readback} -> el firmware no lo esta aplicando "
+            "(modo FV Exclusivo o Timed Power activo, o eco no fiable por Modbus))",
+        )
+    elif float(readback) == 0:
+        _LOGGER.warning(
+            base + "; 3029: 0 -> no fiable en fw 2.5.x (documentado); cuenta el "
+            "ACK de la escritura como aplicado. Verificar en la UI/app del cargador)",
         )
     else:
         _LOGGER.info(
-            "ContractedPower fijado a %s W (franja %s, Modbus; eco 3029: %s)%s",
-            watts, label, int(readback), note,
+            base + f"; 3029: {readback} consistente)",
         )
 
 
