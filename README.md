@@ -81,22 +81,29 @@ The following entities are created:
 | v2c_trydan_switch_locked           | Switch | R/W | `on` `off`    | Toggle to block the charger. Default `off`
 | v2c_trydan_switch_v2c_carga_pvpc   | Switch | R/W | `on` `off`    | Toggle whether or not you want to charge while limiting by PVPC price . Default `off`
 | v2c_trydan_switch_v2c_smart_charge | Switch | R/W | `on` `off`    | Toggle whether or not you want to charge using the smart charge algorithm, which takes into account: current battery charge percentage, available charging power, assumes that battery must be at 80% within the following 12 hours. With all this information it will select the cheapest hours according to PVPC to charge the car. Default `off`
-| v2c_valle (Valle power)      | Number | R/W | W        | Contracted power for the **valle** slot (nights and weekends). Default `5300` W.
-| v2c_punta (Punta power)      | Number | R/W | W        | Contracted power for the **punta** slot (weekdays, daytime). Default `3300` W.
+| v2c_valle (Valle power)      | Number | R/W | W        | Contracted power for the **valle** slot (nights and weekends). 1100-5750 W. Default `5300` W.
+| v2c_punta (Punta power)      | Number | R/W | W        | Contracted power for the **punta** slot (Mon-Fri 07:55-24:00). 1100-5750 W. Default `3300` W.
+| v2c_time_valle (Valle start time) | Time | R/W | `HH:MM` | Time the **valle** slot starts. Default `00:00`.
+| v2c_time_punta (Punta start time) | Time | R/W | `HH:MM` | Time the **punta** slot starts. Default `07:55` (contract says 8:00, with margin).
 
 # Scheduled contracted power:
 
-The integration schedules the charger's **contracted power** (register 6021, written via Modbus RTU through the DR134 converter, with the charger's local HTTP as fallback) in these slots:
+The integration schedules the charger's **contracted power** (register 6021, written via Modbus RTU through the DR134 converter, with the charger's local HTTP as fallback).
 
-| Time  | Days             | Value set                     |
-| :--- | :--------------- | :---------------------------- |
-| 00:00 | Every day        | **valle** (nights and weekends) |
-| 07:55 | Monday to Friday | **punta** (weekdays, daytime)   |
-| 07:55 | Saturday, Sunday | **valle** (nights and weekends) |
+**Contract definition:** punta = Monday to Friday 8:00-24:00; valle = the rest of the hours (nights, weekends and holidays). Holidays are not considered for now. The change to punta fires at **07:55** instead of 8:00 for a small margin.
 
-Both values are number entities, so **they can be changed from the UI without restarting Home Assistant**: the scheduler reads their value at every fire (look for the `Valle power` and `Punta power` entities of the V2C Trydan device).
+| Slot    | Days               | Value set         | Time (entity)                |
+| :------ | :----------------- | :---------------- | :--------------------------- |
+| valle   | Every day          | Valle power       | Valle start time (def. `00:00`) |
+| punta   | Monday to Friday   | Punta power       | Punta start time (def. `07:55`) |
+| valle (weekend) | Saturday, Sunday | Valle power | Punta start time |
 
-If an entity is missing or unavailable, the scheduler falls back to the default (valle 5300 W, punta 3300 W) and logs a warning.
+**Everything is editable from the UI, no restart:**
+
+- **Valle power / Punta power** (W, 1100-5750): the scheduler reads the value at every fire. If you change the value **while its slot is active, it is applied immediately**; outside the slot, at the next fire.
+- **Valle start time / Punta start time** (`HH:MM`): changing them re-arms the scheduler with the new time.
+
+If an entity is missing or unavailable, the default is used (valle 5300 W, punta 3300 W, times 00:00 and 07:55) and a warning is logged.
 
 Note: with the charger in **FV Exclusive** or **Timed Power** mode, the firmware accepts the write but does not apply it (the 3029 readback returns `-1`). The log distinguishes this from a real write failure.
 

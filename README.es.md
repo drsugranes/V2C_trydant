@@ -77,22 +77,29 @@ Se crean las siguientes entidades:
 | v2c_trydan_switch_paused           | Switch | R/W | `on` `off`    | Interruptor de pausa. Por defecto `off`                        
 | v2c_trydan_switch_locked           | Switch | R/W | `on` `off`    | Interruptor de bloqueo. Por defecto `off`
 | v2c_trydan_switch_v2c_carga_pvpc   | Switch | R/W | `on` `off`    | Interruptor de para hacer la carga a un precio máximo. Por defecto `off`
-| v2c_valle (Potencia valle)   | Number | R/W | W        | Potencia contratada en franja **valle** (noches y fines de semana). Por defecto `5300` W.
-| v2c_punta (Potencia punta)   | Number | R/W | W        | Potencia contratada en franja **punta** (entre semana, durante el día). Por defecto `3300` W.
+| v2c_valle (Potencia valle)   | Number | R/W | W        | Potencia contratada en franja **valle** (noches y fines de semana). 1100-5750 W. Por defecto `5300` W.
+| v2c_punta (Potencia punta)   | Number | R/W | W        | Potencia contratada en franja **punta** (L-V, 07:55-24:00). 1100-5750 W. Por defecto `3300` W.
+| v2c_time_valle (Hora de inicio valle)  | Time | R/W | `HH:MM` | Hora a la que empieza la franja valle. Por defecto `00:00`.
+| v2c_time_punta (Hora de inicio punta)  | Time | R/W | `HH:MM` | Hora a la que empieza la franja punta. Por defecto `07:55` (8:00 del contrato menos margen).
 
 # Programador de potencia contratada:
 
-La integración programa la **potencia contratada** del cargador (registro 6021, escritura por Modbus RTU a través del conversor DR134, con la HTTP local del cargador como reserva) en estas franjas:
+La integración programa la **potencia contratada** del cargador (registro 6021, escritura por Modbus RTU a través del conversor DR134, con la HTTP local del cargador como reserva).
 
-| Hora  | Días        | Valor que fija                  |
-| :--- | :---------- | :------------------------------ |
-| 00:00 | Todos los días | **valle** (noches y fines de semana) |
-| 07:55 | Lunes a viernes  | **punta** (entre semana, durante el día)   |
-| 07:55 | Sábado y domingo | **valle** (noches y fines de semana) |
+**Definición del contrato:** punta = lunes a viernes, 8:00-24:00; valle = el resto de horas (noches, fines de semana y festivos). De momento no se consideran los festivos. El cambio a punta se dispara a las **07:55** en vez de las 8:00 para tener margen.
 
-Los dos valores son entidades number, así que **se pueden cambiar desde la interfaz sin reiniciar Home Assistant**: el programador lee su valor en cada fuego (busca las entidades `Potencia valle` y `Potencia punta` del dispositivo V2C Trydan).
+| Franja      | Días             | Valor que fija | Hora (entidad)            |
+| :---------- | :--------------- | :------------- | :------------------------- |
+| valle       | Todos los días   | Potencia valle | Hora de inicio valle (def. `00:00`) |
+| punta       | Lunes a viernes  | Potencia punta | Hora de inicio punta (def. `07:55`) |
+| valle (fin de semana) | Sábado y domingo | Potencia valle | Hora de inicio punta |
 
-Si una entidad no existe o no está disponible, el programador usa el valor por defecto (valle 5300 W, punta 3300 W) y deja aviso en el log.
+**Todo es editable desde la interfaz, sin reiniciar:**
+
+- **Potencia valle / Potencia punta** (W, 1100-5750): el programador lee el valor en cada fuego. Si cambias el valor **dentro de su franja, se aplica al momento**; fuera de su franja, en el próximo fuego.
+- **Hora de inicio valle / punta** (`HH:MM`): al cambiarlas, el programador se re-arma con la nueva hora.
+
+Si una entidad no existe o no está disponible, se usa el valor por defecto (valle 5300 W, punta 3300 W, horas 00:00 y 07:55) y el log deja aviso.
 
 Nota: con el cargador en modo **FV Exclusivo** o **Timed Power**, el firmware acepta la escritura pero no la aplica (el eco 3029 devuelve `-1`). El log distingue ese caso de un fallo real de escritura.
 

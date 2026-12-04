@@ -14,7 +14,7 @@ from .const import DOMAIN, CONF_DR134_HOST, CONF_DR134_PORT, DR134_HOST_DEFAULT,
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.NUMBER, Platform.SELECT]
+PLATFORMS = [Platform.SENSOR, Platform.SWITCH, Platform.NUMBER, Platform.SELECT, Platform.TIME]
 
 # Configuration schema - this integration is config entry only
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)

@@ -11,10 +11,16 @@ import asyncio
 
 from . import DOMAIN
 from .const import (
+    CONF_DR134_HOST,
+    CONF_DR134_PORT,
     DEFAULT_WATTS_PUNTA,
     DEFAULT_WATTS_VALLE,
+    DR134_HOST_DEFAULT,
+    DR134_PORT_DEFAULT,
     UNIQUE_PUNTA,
     UNIQUE_VALLE,
+    WATTS_MAX,
+    WATTS_MIN,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -25,14 +31,20 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     
     # Get the coordinator from hass data
     coordinator = hass.data[DOMAIN][config_entry.entry_id]
-    
+
+    # Mismo conversor Modbus que usa el programador (para aplicarlo al momento)
+    modbus_cfg = {
+        "host": config_entry.data.get(CONF_DR134_HOST) or DR134_HOST_DEFAULT,
+        "port": int(config_entry.data.get(CONF_DR134_PORT) or DR134_PORT_DEFAULT),
+    }
+
     async_add_entities([MaxIntensityNumber(coordinator)])
     async_add_entities([MinIntensityNumber(coordinator)])
     async_add_entities([KmToChargeNumber(hass, ip_address)])
     async_add_entities([IntensityNumber(coordinator)])
     async_add_entities([MaxPrice(hass, ip_address)])
-    async_add_entities([ValleWatts(hass, ip_address)])
-    async_add_entities([PuntaWatts(hass, ip_address)])
+    async_add_entities([ValleWatts(hass, ip_address, modbus_cfg)])
+    async_add_entities([PuntaWatts(hass, ip_address, modbus_cfg)])
 
 class MaxIntensityNumber(CoordinatorEntity, NumberEntity):
     """Representation of max intensity number entity."""
@@ -442,10 +454,11 @@ class _TariffWatts(NumberEntity):
     translation = ""
     default = 0
 
-    def __init__(self, hass, ip_address):
+    def __init__(self, hass, ip_address, modbus_cfg=None):
         """Initialize the tariff watts number entity."""
         self._hass = hass
         self._ip_address = ip_address
+        self._modbus_cfg = modbus_cfg
         self._state = self.default
         self._attr_has_entity_name = True
         self._attr_translation_key = self.translation
@@ -479,28 +492,47 @@ class _TariffWatts(NumberEntity):
 
     @property
     def native_max_value(self):
-        return 10000
+        return WATTS_MAX
 
     @property
     def native_min_value(self):
-        return 100
+        return WATTS_MIN
 
     @property
     def native_step(self):
         return 50
 
     async def async_set_native_value(self, value):
-        if self.native_min_value <= value <= self.native_max_value:
-            self._state = int(value)
-            self.async_write_ha_state()
-            _LOGGER.info(
-                "Potencia %s: %d W (se aplicara en el proximo fuego del programador)",
-                self.tariff, self._state,
-            )
-        else:
+        if not (self.native_min_value <= value <= self.native_max_value):
             _LOGGER.error(
                 "La potencia %s debe estar entre %d y %d W",
                 self.tariff, self.native_min_value, self.native_max_value,
+            )
+            return
+        self._state = int(value)
+        self.async_write_ha_state()
+        _LOGGER.info("Potencia %s: %d W", self.tariff, self._state)
+        # Si su franja esta activa ahora mismo, se aplica al momento;
+        # si no, en el proximo fuego del programador.
+        try:
+            from .contracted_power_scheduler import active_tariff_now, apply_tariff_now
+        except Exception:  # noqa: BLE001
+            return
+        try:
+            if active_tariff_now(self._hass) == self.tariff:
+                await apply_tariff_now(
+                    self._hass, self.tariff, self._ip_address,
+                    self._modbus_cfg, self._state,
+                )
+            else:
+                _LOGGER.info(
+                    "Potencia %s fuera de su franja ahora; se aplicara en el proximo fuego",
+                    self.tariff,
+                )
+        except Exception as exc:  # noqa: BLE001 - no tumbar el set por un fallo de red
+            _LOGGER.warning(
+                "No se pudo aplicar %d W a %s al momento: %s",
+                self._state, self.tariff, exc,
             )
 
 

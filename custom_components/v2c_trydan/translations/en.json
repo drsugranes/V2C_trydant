@@ -165,6 +165,14 @@
           "disable_timed_power_stop": "Disable Timed Power and set Stop Mode"
         }
       }
+    },
+    "time": {
+      "valle_time": {
+        "name": "Valle start time"
+      },
+      "punta_time": {
+        "name": "Punta start time"
+      }
     }
   }
 }

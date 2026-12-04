@@ -165,6 +165,14 @@
           "disable_timed_power_stop": "Denborazko Potentzia Desgaitu eta Gelditzeko Modura Ezarri"
         }
       }
+    },
+    "time": {
+      "valle_time": {
+        "name": "Ordua badea (valle)"
+      },
+      "punta_time": {
+        "name": "Ordua punta"
+      }
     }
   }
 }

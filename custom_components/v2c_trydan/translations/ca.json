@@ -165,6 +165,14 @@
           "disable_timed_power_stop": "Desactivar Potència Temporitzada i establir Mode Parada"
         }
       }
+    },
+    "time": {
+      "valle_time": {
+        "name": "Hora d'inici vall"
+      },
+      "punta_time": {
+        "name": "Hora d'inici punta"
+      }
     }
   }
 }
