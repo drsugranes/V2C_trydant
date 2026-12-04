@@ -1,0 +1,61 @@
+# Publica automaticamente la release que falta para el tag mas reciente de main.
+# Usa el GITHUB_TOKEN del runner (scope contents: write del repo), asi que no
+# necesita ningun token guardado en ninguna maquina.
+#
+# - Si la release del tag ya existe, no hace nada (idempotente).
+# - Para v0.0.10 lleva el body de notas escrito; para tags futuros usa
+#   generate_body (resumen de commits de GitHub).
+name: Publish missing release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Crear release del tag mas reciente si no existe
+        run: |
+          set -euo pipefail
+          TAG="$(git ls-remote --tags origin | sed 's|.*refs/tags/||' | grep -v '\^{}' | sort -V | tail -1)"
+          echo "Tag mas reciente: $TAG"
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases"
+          if curl -sf -H "Authorization: Bearer $GH_TOKEN" "$API/tags/$TAG" >/dev/null; then
+            echo "La release $TAG ya existe; nada que hacer."
+            exit 0
+          fi
+          if [ "$TAG" = "v0.0.10" ]; then
+            BODY='## v0.0.10
+
+### La unidad del registro 6021 en firmware 2.5.x (corrige el incidente de los 520000 W)
+
+El firmware 2.5.1 interpreta el registro 6021 en **unidades de 100 W**, no en vatios como la hoja de 2.4.4. Escribir 5200 dejaba el cargador en 520000 W.
+
+- La integracion ahora escribe `round(watts/100)` en 6021 (5200 W -> 52).
+- El ACK del registro cuenta como aplicado. El readback 3029 solo es autoridad si cuadra con lo escrito en W o en unidades de 100 W.
+- 3029 = 0 o -1 (documentado en 2.5.x) se trata como no fiable y cuenta el ACK, con aviso en el log.
+- Solo si 3029 contradice el valor en ambas escalas se cae a la via HTTP (vatios).'
+          else
+            BODY=""
+          fi
+          PAYLOAD="$(python3 - "$BODY" "$TAG" <<'EOF'
+import json, sys
+body, tag = sys.argv[1], sys.argv[2]
+d = {"tag_name": tag, "name": tag, "target_commitish": "main",
+     "draft": False, "prerelease": False}
+if body:
+    d["body"] = body
+else:
+    d["generate_body"] = True
+print(json.dumps(d))
+EOF
+          )"
+          curl -sf -X POST -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -d "$PAYLOAD" "$API" | python3 -c "import json,sys; r=json.load(sys.stdin); print('Release creada:', r['html_url'])"
