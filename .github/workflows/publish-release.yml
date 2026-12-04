@@ -1,14 +1,18 @@
-# Publica automaticamente la release que falta para el tag mas reciente de main.
-# Usa el GITHUB_TOKEN del runner (scope contents: write del repo), asi que no
-# necesita ningun token guardado en ninguna maquina.
+# Publica la release que falta para la version mas reciente de main.
+# Usa el GITHUB_TOKEN del runner (permissions: contents: write), sin tokens
+# guardados en ninguna maquina.
 #
-# - Si la release del tag ya existe, no hace nada (idempotente).
-# - Notas de release: si existe .github/releases/<TAG>.md se usa tal cual;
-#   si no, GitHub las genera de los commits (generate_body).
-# - Si algo falla, sube el log de la etapa a la rama "debug" (fichero
-#   actions-debug.log) para poder leerlo sin acceso a los logs de Actions.
-#   (main usa return, no exit: un exit dentro de la funcion mataria el shell
-#   y saltaria el diagnostico.)
+# Elegir tag: git describe --tags (el tag mas cercano a HEAD, con historial
+# completo). NO usar "sort -V | tail -1" sobre ls-remote: el repo tiene un
+# tag v1.0.0 antiguo (commit de dic-02) que seria el maximo numerico pero no
+# es la version actual (v0.0.10).
+#
+# Robustez ante el bash -e del runner:
+#   - main se invoca con "RC=0; main || RC=$?" (errexit no mata el script).
+#   - main usa return (un exit dentro de funcion mata el shell y salta el
+#     diagnostico).
+#   - el log de diagnostico se fuerza al indice (git add -f) porque el
+#     .gitignore del repo ignora *.log.
 name: Publish missing release
 
 on:
@@ -24,15 +28,22 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Crear release del tag mas reciente si no existe
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # historial completo para git describe
+      - name: Crear release del tag mas reciente de main si no existe
         run: |
           set -uo pipefail
           WORKDIR="$(pwd)"
           LOG=/tmp/step.log
           exec > "$LOG" 2>&1
           main() {
-            TAG="$(git ls-remote --tags origin | sed 's|.*refs/tags/||' | grep -v '\^{}' | sort -V | tail -1)"
-            echo "Tag mas reciente: $TAG"
+            TAG="$(git describe --tags --abbrev=0 HEAD 2>/dev/null)"
+            if [ -z "$TAG" ]; then
+              echo "sin tag alcanzable desde HEAD; nada que hacer"
+              return 0
+            fi
+            echo "Tag a publicar: $TAG (commit $(git rev-parse --short HEAD))"
             API="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases"
             if curl -sf -H "Authorization: Bearer $GH_TOKEN" "$API/tags/$TAG" >/dev/null; then
               echo "La release $TAG ya existe; nada que hacer."
@@ -60,8 +71,8 @@ jobs:
             fi
             return 1
           }
-          main
-          RC=$?
+          RC=0
+          main || RC=$?
           if [ "$RC" = "0" ]; then
             exit 0
           fi
@@ -74,7 +85,7 @@ jobs:
             echo "=== run $(date -u) rc=$RC ==="
             cat "$LOG"
           } >> actions-debug.log
-          git add actions-debug.log
+          git add -f actions-debug.log
           git commit -m "diagnostico run"
           git push -f origin HEAD:debug
           exit "$RC"
