@@ -7,6 +7,8 @@
 #   si no, GitHub las genera de los commits (generate_body).
 # - Si algo falla, sube el log de la etapa a la rama "debug" (fichero
 #   actions-debug.log) para poder leerlo sin acceso a los logs de Actions.
+#   (main usa return, no exit: un exit dentro de la funcion mataria el shell
+#   y saltaria el diagnostico.)
 name: Publish missing release
 
 on:
@@ -34,7 +36,7 @@ jobs:
             API="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases"
             if curl -sf -H "Authorization: Bearer $GH_TOKEN" "$API/tags/$TAG" >/dev/null; then
               echo "La release $TAG ya existe; nada que hacer."
-              exit 0
+              return 0
             fi
             NOTES=".github/releases/$TAG.md"
             if [ -f "$NOTES" ]; then
@@ -54,14 +56,15 @@ jobs:
             cat "$RESP"
             if [ "$HTTPCODE" = "201" ]; then
               jq -r '"Release creada: " + .html_url' "$RESP"
-            else
-              exit 1
+              return 0
             fi
+            return 1
           }
-          if main; then
+          main
+          RC=$?
+          if [ "$RC" = "0" ]; then
             exit 0
           fi
-          RC=$?
           echo "===== FALLO rc=$RC: subiendo diagnostico a rama debug ====="
           cd "$WORKDIR"
           git config user.email "actions@github.com"
