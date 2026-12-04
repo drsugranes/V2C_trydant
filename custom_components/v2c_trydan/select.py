@@ -9,6 +9,13 @@ import json
 import re
 
 from . import DOMAIN
+from .modbus_io import try_modbus_first
+from .const import (
+    CONF_DR134_HOST,
+    CONF_DR134_PORT,
+    DR134_HOST_DEFAULT,
+    DR134_PORT_DEFAULT,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,15 +63,22 @@ DYNAMIC_POWER_MODE_OPTIONS = [
 async def async_setup_entry(hass, config_entry, async_add_entities):
     ip_address = config_entry.data[CONF_IP_ADDRESS]
     
-    async_add_entities([DynamicPowerModeSelect(hass, ip_address)])
+    # Conversor Modbus: via principal de escritura, HTTP local de reserva.
+    modbus_cfg = {
+        "host": config_entry.data.get(CONF_DR134_HOST) or DR134_HOST_DEFAULT,
+        "port": int(config_entry.data.get(CONF_DR134_PORT) or DR134_PORT_DEFAULT),
+    }
+    
+    async_add_entities([DynamicPowerModeSelect(hass, ip_address, modbus_cfg)])
 
 class DynamicPowerModeSelect(SelectEntity):
     """Representation of Dynamic Power Mode selector entity."""
     
-    def __init__(self, hass, ip_address):
+    def __init__(self, hass, ip_address, modbus_cfg=None):
         """Initialize the select entity."""
         self._hass = hass
         self._ip_address = ip_address
+        self._modbus_cfg = modbus_cfg
         self._current_option = None
         self._attr_has_entity_name = True
         self._attr_options = DYNAMIC_POWER_MODE_OPTIONS
@@ -108,11 +122,17 @@ class DynamicPowerModeSelect(SelectEntity):
         self.async_write_ha_state()
 
     async def _set_dynamic_power_mode(self, mode_value: int):
-        """Set dynamic power mode on the device."""
+        """Set dynamic power mode: Modbus 6020 primero (readback 3028), HTTP de reserva."""
         if not self._ip_address:
             _LOGGER.error("IP address not available for DynamicPowerModeSelect")
             return
             
+        via, detail = await try_modbus_first(self._modbus_cfg, 6020, mode_value, 3028)
+        if via == "modbus":
+            _LOGGER.info("Dynamic power mode %d: %s", mode_value, detail)
+            return
+        _LOGGER.debug("Dynamic power mode %d: %s; via HTTP local", mode_value, detail)
+
         session = async_get_clientsession(self._hass)
         url = f"http://{self._ip_address}/write/DynamicPowerMode={mode_value}"
         try:

@@ -11,8 +11,23 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import V2CtrydanDataUpdateCoordinator
 from .const import DOMAIN, CONF_PRECIO_LUZ
+from .modbus_io import try_modbus_first
+
+from .const import (
+    CONF_DR134_HOST,
+    CONF_DR134_PORT,
+    DR134_HOST_DEFAULT,
+    DR134_PORT_DEFAULT,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
+# Registros de escritura por Modbus para cada switch: (escritura, readback)
+SWITCH_MODBUS = {
+    "Paused": (6010, 3018),
+    "Dynamic": (6014, 3022),
+    "Locked": (6011, 3019),
+}
 
 # Translation keys for switch entities
 SWITCH_TRANSLATION_KEY_MAP = {
@@ -30,12 +45,18 @@ PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend(
 async def async_setup_entry(hass: HomeAssistant, config_entry, async_add_entities):
     ip_address = config_entry.data[CONF_IP_ADDRESS]
     
+    # Conversor Modbus: via principal de escritura, HTTP local de reserva.
+    modbus_cfg = {
+        "host": config_entry.data.get(CONF_DR134_HOST) or DR134_HOST_DEFAULT,
+        "port": int(config_entry.data.get(CONF_DR134_PORT) or DR134_PORT_DEFAULT),
+    }
+    
     # Get coordinator from domain data (already created in __init__.py)
     coordinator = hass.data[DOMAIN].get(config_entry.entry_id)
     if not coordinator:
         # Create coordinator as fallback
         _LOGGER.info("Creating coordinator as fallback for switch platform")
-        coordinator = V2CtrydanDataUpdateCoordinator(hass, ip_address)
+        coordinator = V2CtrydanDataUpdateCoordinator(hass, ip_address, modbus_cfg)
         try:
             await coordinator.async_config_entry_first_refresh()
             hass.data[DOMAIN][config_entry.entry_id] = coordinator
@@ -44,7 +65,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry, async_add_entitie
             return
 
     switches = [
-        V2CtrydanSwitch(coordinator, ip_address, key)
+        V2CtrydanSwitch(coordinator, ip_address, key, modbus_cfg)
         for key in ["Paused", "Dynamic", "Locked"]
     ]
     _LOGGER.info(f"Created {len(switches)} basic switches: {[s.__class__.__name__ for s in switches]}")
@@ -76,11 +97,12 @@ async def async_setup_entry(hass: HomeAssistant, config_entry, async_add_entitie
 class V2CtrydanSwitch(CoordinatorEntity, SwitchEntity):
     """Representation of a V2C Trydan switch."""
     
-    def __init__(self, coordinator, ip_address, data_key):
+    def __init__(self, coordinator, ip_address, data_key, modbus_cfg=None):
         """Initialize the switch."""
         super().__init__(coordinator)
         self._ip_address = ip_address
         self._data_key = data_key
+        self._modbus_cfg = modbus_cfg
         self._attr_has_entity_name = True
         # Set translation key if available
         self._attr_translation_key = SWITCH_TRANSLATION_KEY_MAP.get(data_key)
@@ -108,29 +130,36 @@ class V2CtrydanSwitch(CoordinatorEntity, SwitchEntity):
             return False
         return bool(self.coordinator.data.get(self._data_key, False))
 
-    async def async_turn_on(self, **kwargs):
-        """Turn the switch on."""
+    async def _turn(self, value: int):
+        """Escribe el valor: Modbus primero (6010/6011/6014), HTTP local de reserva."""
+        write_ref, read_ref = SWITCH_MODBUS.get(self._data_key, (None, None))
+        via, detail = None, "sin registro Modbus para este switch"
+        if write_ref is not None:
+            via, detail = await try_modbus_first(
+                self._modbus_cfg, write_ref, value, read_ref
+            )
+        if via == "modbus":
+            _LOGGER.info("Switch %s = %d: %s", self._data_key, value, detail)
+            await self.coordinator.async_request_refresh()
+            return
+        _LOGGER.debug("Switch %s = %d: %s; via HTTP local", self._data_key, value, detail)
         session = async_get_clientsession(self.hass)
-        url = f"http://{self._ip_address}/write/{self._data_key}=1"
+        url = f"http://{self._ip_address}/write/{self._data_key}={value}"
         try:
             async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as response:
                 response.raise_for_status()
                 await self.coordinator.async_request_refresh()
         except aiohttp.ClientError as e:
-            _LOGGER.error(f"Error turning on switch {self._data_key}: {e}")
+            _LOGGER.error(f"Error setting switch {self._data_key} to {value}: {e}")
             raise
+
+    async def async_turn_on(self, **kwargs):
+        """Turn the switch on."""
+        await self._turn(1)
 
     async def async_turn_off(self, **kwargs):
         """Turn the switch off."""
-        session = async_get_clientsession(self.hass)
-        url = f"http://{self._ip_address}/write/{self._data_key}=0"
-        try:
-            async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as response:
-                response.raise_for_status()
-                await self.coordinator.async_request_refresh()
-        except aiohttp.ClientError as e:
-            _LOGGER.error(f"Error turning off switch {self._data_key}: {e}")
-            raise
+        await self._turn(0)
 
 class V2CCargaPVPCSwitch(SwitchEntity):
     def __init__(self, precio_luz_entity, ip_address):

@@ -4,7 +4,7 @@
 
 ## Status: Testing
 - **Funcionamiento sin conexión a la nube:** toda la comunicación es con la red local; la telemetría del fabricante (v2c.cloud) no interviene en nada.
-- **Prioriza Modbus:** la potencia contratada (valle/punta) se escribe primero por Modbus RTU sobre TCP a través del conversor RS485/Ethernet (registro 6021) y solo si Modbus falla o no está configurado recurre a la API HTTP local del cargador (la WiFi, como vía de reserva). El resto de entidades (intensidades, switches, sensores) usa la API HTTP local del cargador, también sin nube.
+- **Prioriza Modbus:** TODO el tráfico con el cargador (lectura de sensores y todas las escrituras: intensidades, switches, modo, potencia contratada) va primero por Modbus RTU sobre TCP a través del conversor RS485/Ethernet (DR134). Solo si Modbus falla o no está configurado recurre a la API HTTP local del cargador (la WiFi, como vía de reserva). Si además cae la WiFi, los sensores siguen leyendo por Modbus y la integración sigue operativa.
 
 Basado en el trabajo de Rain1971, modificado y apoyado por un agente IA con OpenClaw.
 
@@ -42,7 +42,7 @@ If you want to use the price-based load control feature, you must install the fo
 ## Programador de potencia contratada (v0.0.4+)
 
 - Franjas por defecto (lunes a viernes): 00:00 y 07:55, editables en `contracted_power_scheduler.py` (CONTRACTED_POWER_SCHEDULE).
-- Vía principal: Modbus RTU sobre TCP a través del conversor RS485/Ethernet (DR134), registro 6021 con confirmación 3029. Camina por cable, sin tocar la WiFi del cargador.
+- Vía principal: Modbus RTU sobre TCP a través del conversor RS485/Ethernet (DR134). En el programador, registro 6021 con confirmación 3029. Camina por cable, sin tocar la WiFi del cargador.
 - Vía de reserva: HTTP local del cargador (si Modbus falla o no se configura).
 - Opcional en la configuración de la integración: IP y puerto del DR134 (por defecto 10.10.1.10:502).
 - **Unidad del registro 6021 (fw 2.5.x):** el firmware 2.5.1 lo interpreta en unidades de 100 W (0.1 kW), no en vatios. La integración convierte sola (5200 W -> 52). En 2.4.4 el valor era en W; escribir 5200 en un 2.5.x dejo el cargador en 520000 W (incidente de 2026-12-04).
@@ -55,34 +55,34 @@ If you want to use the price-based load control feature, you must install the fo
 * Restart Home Assistant
 # Entities:
 
-The following entities are created (column "Via/registro": how each one talks to the charger **today**; "hoja 2.5.x" = the corresponding register of the V2C 2.5.x sheet, when the integration does not use it yet by Modbus):
+The following entities are created (column "Via/registro": how each one talks to the charger. **All reads and writes are Modbus-first** (RTU over TCP via the DR134 converter, registers of the V2C 2.5.x sheet); the charger local HTTP API is the fallback when Modbus is not configured or fails):
 
 | Entity                               | Type    | R/W  | Units        | Description                                    | Via / registro actual |
 | :--------------------------------- | :------ | :--- | :----------- | :--------------------------------------------- | :-------------------- |
-| v2c_trydan_sensor_chargeenergy     | Sensor | R   | kWh      | Current charging session energy in kWh.        | HTTP local `RealTimeData` |
-| v2c_km_to_charge                   | Number | R/W | km       | Charging target in km (completes at 100%).     | Local; no escribe al cargador |
-| v2c_trydan_sensor_chargepower      | Sensor | R   | W        | Current charging power in Watts.               | HTTP local `RealTimeData` |
-| v2c_trydan_sensor_chargestate      | Sensor | R   | text     | Charge state in Spanish (`Manguera no conectada`, `Manguera conectada (NO CARGA)`, `Manguera conectada (CARGANDO)`). | HTTP local `RealTimeData` |
-| v2c_trydan_numericalstatus         | Sensor | R   | 0-2      | Numerical status: `0`-Not connected, `1`-Connected (no charge), `2`-Charging. | HTTP local `RealTimeData` |
-| v2c_trydan_sensor_chargetime       | Sensor | R   | s        | Current charging session time.                 | HTTP local `RealTimeData` |
-| v2c_trydan_sensor_contractedpower  | Sensor | R   | W        | House Contracted Power in Watts.               | HTTP local `RealTimeData` (hoja 2.5.x: 3029) |
-| vc2_trydan_sensor_dynamic          | Sensor | R   | 0/1      | Dynamic Intensity Modulation: `0`-off, `1`-on. | HTTP local `RealTimeData` (hoja 2.5.x: 6014) |
-| vc2_trydan_sensor_dynamicpowermode | Sensor | R   | 0-5      | Dynamic Mode: 0 Timed Power; 1 disabled; 2 Exclusive; 3 Min Power; 4 Grid+FV; 5 Stop. | HTTP local `RealTimeData` (hoja 2.5.x: 6020/6028, 3028) |
-| v2c_dynamic_power_mode             | Select | R/W | options  | Dynamic Power Mode selector (6 options).       | HTTP local `/write/DynamicPowerMode` (hoja 2.5.x: 6020/6028) |
-| vc2_trydan_sensor_fvpower          | Sensor | R   | W        | Photovoltaic power generation in Watts.        | HTTP local `RealTimeData` |
-| vc2_trydan_sensor_housepower       | Sensor | R   | W        | House power consumption in Watts.              | HTTP local `RealTimeData` |
-| v2c_trydan_sensor_intensity / v2c_intensity | Sensor / Number | R / W | A | Intensity offered by Charge Point in Amps.     | Read: HTTP local `RealTimeData` (hoja 2.5.x: 3021). Write: HTTP local `/write/Intensity` (hoja 2.5.x: 6013 = techo del usuario; aun sin Modbus) |
-| v2c_trydan_sensor_locked           | Sensor | R   | 0/1      | Charge Point disabled: `0`-enabled, `1`-disabled. | HTTP local `RealTimeData` |
-| v2c_trydan_sensor_maxintensity / v2c_max_intensity | Sensor / Number | R / W | A | Maximum offered intensity in Amps (default max 32 A). Minimo = MinIntensity del cargador (6 A). | Read: HTTP local `RealTimeData` (hoja 2.5.x: 3026). Write: HTTP local `/write/MaxIntensity` (hoja 2.5.x: 6013; aun sin Modbus) |
-| v2c_trydan_sensor_minintensity / v2c_min_intensity | Sensor / Number | R / W | A | Minimum offered intensity in Amps (default 6 A: limite minimo del cargador, IEC 61851). | Read: HTTP local `RealTimeData` (hoja 2.5.x: 3025). Write: HTTP local `/write/MinIntensity` |
-| v2c_trydan_sensor_paused           | Sensor | R   | 0/1      | Pause state: `0`-not paused, `1`-paused.       | HTTP local `RealTimeData` |
-| v2c_trydan_sensor_pausedynamic     | Sensor | R   | 0/1      | Dynamic modulation pause: `0`-modulating, `1`-not. | HTTP local `RealTimeData` |
-| v2c_trydan_sensor_slaveerror       | Sensor | R   | 0-2      | Slave communication: `0`-OK, `1`-error, `2`-comm error. | HTTP local `RealTimeData` |
-| v2c_trydan_sensor_timer            | Sensor | R   | 0/1      | Charge Point Timer: `1`-ON, `0`-OFF.           | HTTP local `RealTimeData` (hoja 2.5.x: 6012/3020, solo enciende/apaga) |
+| v2c_trydan_sensor_chargeenergy     | Sensor | R   | kWh      | Current charging session energy in kWh.        | **Modbus 3012** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| v2c_km_to_charge                   | Number | R/W | km       | Charging target in km (completes at 100%).     | Local; no escribe al cargador (sin Modbus) |
+| v2c_trydan_sensor_chargepower      | Sensor | R   | W        | Current charging power in Watts.               | **Modbus 3011** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| v2c_trydan_sensor_chargestate      | Sensor | R   | text     | Charge state in Spanish (`Manguera no conectada`, `Manguera conectada (NO CARGA)`, `Manguera conectada (CARGANDO)`). | **Modbus 3010** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| v2c_trydan_numericalstatus         | Sensor | R   | 0-2      | Numerical status: `0`-Not connected, `1`-Connected (no charge), `2`-Charging. | **Modbus 3010** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| v2c_trydan_sensor_chargetime       | Sensor | R   | s        | Current charging session time.                 | **Modbus 3014** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| v2c_trydan_sensor_contractedpower  | Sensor | R   | W        | House Contracted Power in Watts.               | **Modbus 3029** (no fiable en fw 2.5.x: devuelve -1/0 -> en esos casos se rellena con la reserva HTTP local `RealTimeData`) |
+| vc2_trydan_sensor_dynamic          | Sensor | R   | 0/1      | Dynamic Intensity Modulation: `0`-off, `1`-on. | **Modbus 3022** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| vc2_trydan_sensor_dynamicpowermode | Sensor | R   | 0-5      | Dynamic Mode: 0 Timed Power; 1 disabled; 2 Exclusive; 3 Min Power; 4 Grid+FV; 5 Stop. | **Modbus 3028** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| v2c_dynamic_power_mode             | Select | R/W | options  | Dynamic Power Mode selector (6 options).       | **Modbus 6020** (readback **3028**); reserva HTTP local `/write/DynamicPowerMode` |
+| vc2_trydan_sensor_fvpower          | Sensor | R   | W        | Photovoltaic power generation in Watts.        | **Modbus 3017** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| vc2_trydan_sensor_housepower       | Sensor | R   | W        | House power consumption in Watts.              | **Modbus 3016** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| v2c_trydan_sensor_intensity / v2c_intensity | Sensor / Number | R / W | A | Intensity offered by Charge Point in Amps.     | Read: **Modbus 3021** (bloque 3010-3045). Write: **Modbus 6013** (ACK; en fw 2.5.x el readback cambia de semantica segun modo). Reserva: HTTP local `/write/Intensity` |
+| v2c_trydan_sensor_locked           | Sensor | R   | 0/1      | Charge Point disabled: `0`-enabled, `1`-disabled. | **Modbus 3019** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| v2c_trydan_sensor_maxintensity / v2c_max_intensity | Sensor / Number | R / W | A | Maximum offered intensity in Amps (default max 32 A). Minimo = MinIntensity del cargador (6 A). | Read: **Modbus 3026** (bloque 3010-3045). Write: **Modbus 6018** (readback **3026**). Reserva: HTTP local `/write/MaxIntensity` |
+| v2c_trydan_sensor_minintensity / v2c_min_intensity | Sensor / Number | R / W | A | Minimum offered intensity in Amps (default 6 A: limite minimo del cargador, IEC 61851). | Read: **Modbus 3025** (bloque 3010-3045). Write: **Modbus 6017** (readback **3025**). Reserva: HTTP local `/write/MinIntensity` |
+| v2c_trydan_sensor_paused           | Sensor | R   | 0/1      | Pause state: `0`-not paused, `1`-paused.       | **Modbus 3018** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| v2c_trydan_sensor_pausedynamic     | Sensor | R   | 0/1      | Dynamic modulation pause: `0`-modulating, `1`-not. | **Modbus 3027** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| v2c_trydan_sensor_slaveerror       | Sensor | R   | 0-2      | Slave communication: `0`-OK, `1`-error, `2`-comm error. | **Modbus 3013** (bloque 3010-3045); reserva HTTP local `RealTimeData` |
+| v2c_trydan_sensor_timer            | Sensor | R   | 0/1      | Charge Point Timer: `1`-ON, `0`-OFF.           | **Modbus 3020** (bloque 3010-3045); reserva HTTP local `RealTimeData` (6012/3020 solo encienden/apagan el calendario) |
 | v2c_precio_luz                     | Sensor | R   | eur/kWh  | PVPC price from api.esios.ree.es with price attributes and `ValidHours`/`ValidHoursNextDay`/`TotalHours` (updated every 30 s while `v2c_MaxPrice` > 0). | Servicio REE (externo); no afecta al cargador |
-| vc2_trydan_switch_dynamic          | Switch | R/W | on/off   | Toggle dynamic charge. Default `off`.          | HTTP local `/write/Dynamic=0|1` (hoja 2.5.x: 6014) |
-| v2c_trydan_switch_paused           | Switch | R/W | on/off   | Toggle charge pause. Default `off`.            | HTTP local `/write/Paused=0|1` |
-| v2c_trydan_switch_locked           | Switch | R/W | on/off   | Toggle charger lock. Default `off`.            | HTTP local `/write/Locked=0|1` |
+| vc2_trydan_switch_dynamic          | Switch | R/W | on/off   | Toggle dynamic charge. Default `off`.          | **Modbus 6014** (readback **3022**); reserva HTTP local `/write/Dynamic=0|1` |
+| v2c_trydan_switch_paused           | Switch | R/W | on/off   | Toggle charge pause. Default `off`.            | **Modbus 6010** (readback **3018**); reserva HTTP local `/write/Paused=0|1` |
+| v2c_trydan_switch_locked           | Switch | R/W | on/off   | Toggle charger lock. Default `off`.            | **Modbus 6011** (readback **3019**); reserva HTTP local `/write/Locked=0|1` |
 | v2c_trydan_switch_v2c_carga_pvpc   | Switch | R/W | on/off   | Charge while limiting by PVPC price. Default `off`. | Logica local (compara `v2c_MaxPrice` con `v2c_precio_luz`) |
 | v2c_trydan_switch_v2c_smart_charge | Switch | R/W | on/off   | Smart charge: battery %, available power, target 80% in 12 h, cheapest PVPC hours. Default `off`. | Logica local |
 | v2c_MaxPrice                       | Number | R/W | eur/kWh  | Maximum PVPC price to charge (0 disables).     | Local; no escribe al cargador |

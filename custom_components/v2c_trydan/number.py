@@ -10,6 +10,7 @@ import aiohttp
 import asyncio
 
 from . import DOMAIN
+from .modbus_io import try_modbus_first
 from .const import (
     CONF_DR134_HOST,
     CONF_DR134_PORT,
@@ -38,10 +39,10 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         "port": int(config_entry.data.get(CONF_DR134_PORT) or DR134_PORT_DEFAULT),
     }
 
-    async_add_entities([MaxIntensityNumber(coordinator)])
-    async_add_entities([MinIntensityNumber(coordinator)])
+    async_add_entities([MaxIntensityNumber(coordinator, modbus_cfg)])
+    async_add_entities([MinIntensityNumber(coordinator, modbus_cfg)])
     async_add_entities([KmToChargeNumber(hass, ip_address)])
-    async_add_entities([IntensityNumber(coordinator)])
+    async_add_entities([IntensityNumber(coordinator, modbus_cfg)])
     async_add_entities([MaxPrice(hass, ip_address)])
     async_add_entities([ValleWatts(hass, ip_address, modbus_cfg)])
     async_add_entities([PuntaWatts(hass, ip_address, modbus_cfg)])
@@ -49,11 +50,12 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
 class MaxIntensityNumber(CoordinatorEntity, NumberEntity):
     """Representation of max intensity number entity."""
     
-    def __init__(self, coordinator):
+    def __init__(self, coordinator, modbus_cfg=None):
         """Initialize the number entity."""
         super().__init__(coordinator)
         self._coordinator = coordinator
         self._ip_address = coordinator.ip_address
+        self._modbus_cfg = modbus_cfg
         self._attr_has_entity_name = True
         self._attr_translation_key = "max_intensity"
 
@@ -116,11 +118,17 @@ class MaxIntensityNumber(CoordinatorEntity, NumberEntity):
             _LOGGER.error(f"v2c_max_intensity must be between {min_val} and {max_val}")
             
     async def _set_max_intensity(self, max_intensity):
-        """Set max intensity on the device."""
+        """Set max intensity: Modbus 6018 primero (readback 3026), HTTP de reserva."""
         if not self._ip_address:
             _LOGGER.error("IP address not available for MaxIntensityNumber")
             return
             
+        via, detail = await try_modbus_first(self._modbus_cfg, 6018, max_intensity, 3026)
+        if via == "modbus":
+            _LOGGER.info("Max intensity %d A: %s", max_intensity, detail)
+            return
+        _LOGGER.debug("Max intensity %d A: %s; via HTTP local", max_intensity, detail)
+
         session = async_get_clientsession(self.hass)
         url = f"http://{self._ip_address}/write/MaxIntensity={max_intensity}"
         try:
@@ -146,11 +154,12 @@ class MaxIntensityNumber(CoordinatorEntity, NumberEntity):
 class MinIntensityNumber(CoordinatorEntity, NumberEntity):
     """Representation of min intensity number entity."""
     
-    def __init__(self, coordinator):
+    def __init__(self, coordinator, modbus_cfg=None):
         """Initialize the number entity."""
         super().__init__(coordinator)
         self._coordinator = coordinator
         self._ip_address = coordinator.ip_address
+        self._modbus_cfg = modbus_cfg
         self._attr_has_entity_name = True
         self._attr_translation_key = "min_intensity"
 
@@ -213,11 +222,17 @@ class MinIntensityNumber(CoordinatorEntity, NumberEntity):
             _LOGGER.error(f"v2c_min_intensity must be between {min_val} and {max_val}")
             
     async def _set_min_intensity(self, min_intensity):
-        """Set min intensity on the device."""
+        """Set min intensity: Modbus 6017 primero (readback 3025), HTTP de reserva."""
         if not self._ip_address:
             _LOGGER.error("IP address not available for MinIntensityNumber")
             return
             
+        via, detail = await try_modbus_first(self._modbus_cfg, 6017, min_intensity, 3025)
+        if via == "modbus":
+            _LOGGER.info("Min intensity %d A: %s", min_intensity, detail)
+            return
+        _LOGGER.debug("Min intensity %d A: %s; via HTTP local", min_intensity, detail)
+
         session = async_get_clientsession(self.hass)
         url = f"http://{self._ip_address}/write/MinIntensity={min_intensity}"
         try:
@@ -301,11 +316,12 @@ class KmToChargeNumber(NumberEntity):
 class IntensityNumber(CoordinatorEntity, NumberEntity):
     """Representation of intensity number entity."""
     
-    def __init__(self, coordinator):
+    def __init__(self, coordinator, modbus_cfg=None):
         """Initialize the number entity."""
         super().__init__(coordinator)
         self._coordinator = coordinator
         self._ip_address = coordinator.ip_address
+        self._modbus_cfg = modbus_cfg
         self._attr_has_entity_name = True
         self._attr_translation_key = "intensity"
 
@@ -369,11 +385,17 @@ class IntensityNumber(CoordinatorEntity, NumberEntity):
             _LOGGER.error("v2c_intensity must be between {} and {}".format(self.native_min_value, self.native_max_value))
             
     async def _set_intensity(self, intensity):
-        """Set intensity on the device."""
+        """Set intensity: Modbus 6013 primero (ACK, sin readback en fw 2.5.x), HTTP de reserva."""
         if not self._ip_address:
             _LOGGER.error("IP address not available for IntensityNumber")
             return
             
+        via, detail = await try_modbus_first(self._modbus_cfg, 6013, intensity, None)
+        if via == "modbus":
+            _LOGGER.info("Intensity %d A: %s", intensity, detail)
+            return
+        _LOGGER.debug("Intensity %d A: %s; via HTTP local", intensity, detail)
+
         session = async_get_clientsession(self.hass)
         url = f"http://{self._ip_address}/write/Intensity={intensity}"
         try:
