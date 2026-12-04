@@ -1,10 +1,10 @@
 """Programa la potencia contratada (ContractedPower) por franjas horarias.
 
-Los valores son ASIGNACIONES fijas por ahora. Cada entrada de
-CONTRACTED_POWER_SCHEDULE es independiente: "watts" admite un entero o un
-callable (sincrono o async) que reciba hass y devuelva el entero. Asi, para
-hacer los valores dinamicos (p. ej. segun tarifa PVPC o un sensor), basta
-sustituir el entero por esa funcion sin tocar el resto del programa.
+Cada entrada de CONTRACTED_POWER_SCHEDULE resuelve su potencia asi:
+1. "watts" explicito (entero o callable sincrono/async) si lo lleva;
+2. en su caso, "tariff" ("valle" | "punta"): lee en vivo la entidad number
+   correspondente (editable desde la interfaz, sin reiniciar). Si la entidad
+   no existe o no esta disponible, usa el default de const.py.
 
 Vias de escritura (por orden):
 1. Modbus RTU sobre TCP a traves del conversor (DR134): registro 6021,
@@ -25,10 +25,18 @@ from datetime import datetime, timedelta
 
 import aiohttp
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_point_in_time
 from homeassistant.util import dt as dt_util
 
+from .const import (
+    DEFAULT_WATTS_PUNTA,
+    DEFAULT_WATTS_VALLE,
+    DOMAIN,
+    UNIQUE_PUNTA,
+    UNIQUE_VALLE,
+)
 from .coordinator import arreglar_json_invalido
 from .contracted_power_modbus import set_contracted_power
 
@@ -37,27 +45,76 @@ _LOGGER = logging.getLogger(__name__)
 # Dias de la semana: 0 = lunes ... 6 = domingo
 LUNES, MARTES, MIERCOLES, JUEVES, VIERNES, SABADO, DOMINGO = range(7)
 DIA_ENTREGA = (LUNES, MARTES, MIERCOLES, JUEVES, VIERNES)
+FIN_DE_SEMANA = (SABADO, DOMINGO)
 
-# Franjas: a la hora indicada (hora local), fijar la potencia contratada (W)
-# esos dias. Para valores dinamicos, sustituir "watts" por un callable:
-#   "watts": lambda hass: 5300               # sincrono
-#   "watts": async def resolver(hass): ...   # async
+# Tarifas: cada una se resuelve leyendo la entidad number que lleva su
+# unique_id (editable desde la interfaz). default = valor si la entidad no
+# existe o no esta disponible.
+TARIFFS = {
+    "valle": {"unique_id": UNIQUE_VALLE, "default_watts": DEFAULT_WATTS_VALLE},
+    "punta": {"unique_id": UNIQUE_PUNTA, "default_watts": DEFAULT_WATTS_PUNTA},
+}
+
+# Franjas (hora local):
+#   00:00, todos los dias    -> valle (noches y fines de semana)
+#   07:55, entre semana      -> punta (entre semana durante el dia)
+#   07:55, fin de semana     -> valle
+# Una entrada puede llevar ademas "watts" explicito, que tiene prioridad.
 CONTRACTED_POWER_SCHEDULE = [
-    {"hour": 0, "minute": 0, "days": DIA_ENTREGA, "watts": 5300},
-    {"hour": 7, "minute": 55, "days": DIA_ENTREGA, "watts": 3300},
+    {"hour": 0, "minute": 0, "days": range(7), "tariff": "valle"},
+    {"hour": 7, "minute": 55, "days": DIA_ENTREGA, "tariff": "punta"},
+    {"hour": 7, "minute": 55, "days": FIN_DE_SEMANA, "tariff": "valle"},
 ]
 
 _TIMEOUT = aiohttp.ClientTimeout(total=5, connect=2)
 
 
+def _tariff_entity_watts(hass: HomeAssistant, tariff: str) -> int | None:
+    """Lee la entidad number de la tarifa. None si no existe o no es valida."""
+    try:
+        registry = er.async_get(hass)
+        entity_id = registry.async_get_entity_id(
+            "number", DOMAIN, TARIFFS[tariff]["unique_id"]
+        )
+    except Exception:  # noqa: BLE001 - registro no disponible: se usara default
+        return None
+    if not entity_id:
+        return None
+    state = hass.states.get(entity_id)
+    if state is None or state.state in (None, "unknown", "unavailable"):
+        return None
+    try:
+        return int(float(state.state))
+    except (TypeError, ValueError):
+        return None
+
+
 async def _resolve_watts(hass: HomeAssistant, entry: dict) -> int:
-    """Resuelve el valor de una franja: entero fijo o callable dinamico."""
-    watts = entry["watts"]
-    if callable(watts):
-        watts = watts(hass)
-        if inspect.isawaitable(watts):
-            watts = await watts
-    return int(watts)
+    """Resuelve el valor de una franja.
+
+    Prioridad:
+    1. "watts" explicito (entero o callable) - compatibilidad con v0.0.4.
+    2. "tariff" (valle | punta): entidad number en vivo, con default si la
+       entidad no existe o no esta disponible.
+    """
+    if "watts" in entry:
+        watts = entry["watts"]
+        if callable(watts):
+            watts = watts(hass)
+            if inspect.isawaitable(watts):
+                watts = await watts
+        return int(watts)
+    tariff = entry.get("tariff")
+    if tariff not in TARIFFS:
+        raise ValueError(f"Franja sin 'watts' ni 'tariff' valida: {entry!r}")
+    watts = _tariff_entity_watts(hass, tariff)
+    if watts is None:
+        watts = TARIFFS[tariff]["default_watts"]
+        _LOGGER.warning(
+            "Entidad de la tarifa %s no disponible; uso el valor por defecto %d W",
+            tariff, watts,
+        )
+    return watts
 
 
 async def _write_contracted_power(hass: HomeAssistant, ip: str, watts: int) -> object:
@@ -171,7 +228,7 @@ def async_start(hass: HomeAssistant, ip: str, schedule: list = None,
             label = f"{_entry['hour']:02d}:{_entry['minute']:02d}"
             try:
                 if fired_local.weekday() not in _entry["days"]:
-                    _LOGGER.debug("Franja %s: no es dia laborable, se omite", label)
+                    _LOGGER.debug("Franja %s: no corresponde a hoy, se omite", label)
                 else:
                     watts = await _resolve_watts(hass, _entry)
                     await _apply_contracted_power(hass, ip, modbus, label, watts)

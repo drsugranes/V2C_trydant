@@ -145,6 +145,12 @@
       },
       "max_price": {
         "name": "Maximum Price"
+      },
+      "valle": {
+        "name": "Valle power"
+      },
+      "punta": {
+        "name": "Punta power"
       }
     },
     "select": {

@@ -81,6 +81,24 @@ The following entities are created:
 | v2c_trydan_switch_locked           | Switch | R/W | `on` `off`    | Toggle to block the charger. Default `off`
 | v2c_trydan_switch_v2c_carga_pvpc   | Switch | R/W | `on` `off`    | Toggle whether or not you want to charge while limiting by PVPC price . Default `off`
 | v2c_trydan_switch_v2c_smart_charge | Switch | R/W | `on` `off`    | Toggle whether or not you want to charge using the smart charge algorithm, which takes into account: current battery charge percentage, available charging power, assumes that battery must be at 80% within the following 12 hours. With all this information it will select the cheapest hours according to PVPC to charge the car. Default `off`
+| v2c_valle (Valle power)      | Number | R/W | W        | Contracted power for the **valle** slot (nights and weekends). Default `5300` W.
+| v2c_punta (Punta power)      | Number | R/W | W        | Contracted power for the **punta** slot (weekdays, daytime). Default `3300` W.
+
+# Scheduled contracted power:
+
+The integration schedules the charger's **contracted power** (register 6021, written via Modbus RTU through the DR134 converter, with the charger's local HTTP as fallback) in these slots:
+
+| Time  | Days             | Value set                     |
+| :--- | :--------------- | :---------------------------- |
+| 00:00 | Every day        | **valle** (nights and weekends) |
+| 07:55 | Monday to Friday | **punta** (weekdays, daytime)   |
+| 07:55 | Saturday, Sunday | **valle** (nights and weekends) |
+
+Both values are number entities, so **they can be changed from the UI without restarting Home Assistant**: the scheduler reads their value at every fire (look for the `Valle power` and `Punta power` entities of the V2C Trydan device).
+
+If an entity is missing or unavailable, the scheduler falls back to the default (valle 5300 W, punta 3300 W) and logs a warning.
+
+Note: with the charger in **FV Exclusive** or **Timed Power** mode, the firmware accepts the write but does not apply it (the 3029 readback returns `-1`). The log distinguishes this from a real write failure.
 
 
 

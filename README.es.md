@@ -77,7 +77,24 @@ Se crean las siguientes entidades:
 | v2c_trydan_switch_paused           | Switch | R/W | `on` `off`    | Interruptor de pausa. Por defecto `off`                        
 | v2c_trydan_switch_locked           | Switch | R/W | `on` `off`    | Interruptor de bloqueo. Por defecto `off`
 | v2c_trydan_switch_v2c_carga_pvpc   | Switch | R/W | `on` `off`    | Interruptor de para hacer la carga a un precio máximo. Por defecto `off`
+| v2c_valle (Potencia valle)   | Number | R/W | W        | Potencia contratada en franja **valle** (noches y fines de semana). Por defecto `5300` W.
+| v2c_punta (Potencia punta)   | Number | R/W | W        | Potencia contratada en franja **punta** (entre semana, durante el día). Por defecto `3300` W.
 
+# Programador de potencia contratada:
+
+La integración programa la **potencia contratada** del cargador (registro 6021, escritura por Modbus RTU a través del conversor DR134, con la HTTP local del cargador como reserva) en estas franjas:
+
+| Hora  | Días        | Valor que fija                  |
+| :--- | :---------- | :------------------------------ |
+| 00:00 | Todos los días | **valle** (noches y fines de semana) |
+| 07:55 | Lunes a viernes  | **punta** (entre semana, durante el día)   |
+| 07:55 | Sábado y domingo | **valle** (noches y fines de semana) |
+
+Los dos valores son entidades number, así que **se pueden cambiar desde la interfaz sin reiniciar Home Assistant**: el programador lee su valor en cada fuego (busca las entidades `Potencia valle` y `Potencia punta` del dispositivo V2C Trydan).
+
+Si una entidad no existe o no está disponible, el programador usa el valor por defecto (valle 5300 W, punta 3300 W) y deja aviso en el log.
+
+Nota: con el cargador en modo **FV Exclusivo** o **Timed Power**, el firmware acepta la escritura pero no la aplica (el eco 3029 devuelve `-1`). El log distingue ese caso de un fallo real de escritura.
 
 # Eventos:
 

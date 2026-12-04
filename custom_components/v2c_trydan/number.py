@@ -10,6 +10,12 @@ import aiohttp
 import asyncio
 
 from . import DOMAIN
+from .const import (
+    DEFAULT_WATTS_PUNTA,
+    DEFAULT_WATTS_VALLE,
+    UNIQUE_PUNTA,
+    UNIQUE_VALLE,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,6 +31,8 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     async_add_entities([KmToChargeNumber(hass, ip_address)])
     async_add_entities([IntensityNumber(coordinator)])
     async_add_entities([MaxPrice(hass, ip_address)])
+    async_add_entities([ValleWatts(hass, ip_address)])
+    async_add_entities([PuntaWatts(hass, ip_address)])
 
 class MaxIntensityNumber(CoordinatorEntity, NumberEntity):
     """Representation of max intensity number entity."""
@@ -420,3 +428,95 @@ class MaxPrice(NumberEntity):
             self.async_write_ha_state()
         else:
             _LOGGER.error("v2c_MaxPrice must be between 0 and 1")
+
+class _TariffWatts(NumberEntity):
+    """Potencia contratada por tarifa (valle/punta).
+
+    El programador de potencia contratada lee el estado de estas entidades
+    en cada fuego, asi que se pueden cambiar desde la interfaz sin
+    reiniciar Home Assistant.
+    """
+
+    tariff = ""
+    unique = ""
+    translation = ""
+    default = 0
+
+    def __init__(self, hass, ip_address):
+        """Initialize the tariff watts number entity."""
+        self._hass = hass
+        self._ip_address = ip_address
+        self._state = self.default
+        self._attr_has_entity_name = True
+        self._attr_translation_key = self.translation
+
+    @property
+    def unique_id(self):
+        return self.unique
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Return device information for this entity."""
+        return DeviceInfo(
+            identifiers={(DOMAIN, self._ip_address)},
+            name=f"V2C Trydan ({self._ip_address})",
+            manufacturer="V2C",
+            model="Trydan",
+            configuration_url=f"http://{self._ip_address}",
+        )
+
+    @property
+    def icon(self):
+        return "mdi:bolt"
+
+    @property
+    def native_unit_of_measurement(self):
+        return "W"
+
+    @property
+    def native_value(self):
+        return self._state
+
+    @property
+    def native_max_value(self):
+        return 10000
+
+    @property
+    def native_min_value(self):
+        return 100
+
+    @property
+    def native_step(self):
+        return 50
+
+    async def async_set_native_value(self, value):
+        if self.native_min_value <= value <= self.native_max_value:
+            self._state = int(value)
+            self.async_write_ha_state()
+            _LOGGER.info(
+                "Potencia %s: %d W (se aplicara en el proximo fuego del programador)",
+                self.tariff, self._state,
+            )
+        else:
+            _LOGGER.error(
+                "La potencia %s debe estar entre %d y %d W",
+                self.tariff, self.native_min_value, self.native_max_value,
+            )
+
+
+class ValleWatts(_TariffWatts):
+    """Potencia contratada valle: noches y fines de semana."""
+
+    tariff = "valle"
+    unique = UNIQUE_VALLE
+    translation = "valle"
+    default = DEFAULT_WATTS_VALLE
+
+
+class PuntaWatts(_TariffWatts):
+    """Potencia contratada punta: entre semana durante el dia."""
+
+    tariff = "punta"
+    unique = UNIQUE_PUNTA
+    translation = "punta"
+    default = DEFAULT_WATTS_PUNTA

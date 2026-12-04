@@ -145,6 +145,12 @@
       },
       "max_price": {
         "name": "Preço Máximo"
+      },
+      "valle": {
+        "name": "Potência vale"
+      },
+      "punta": {
+        "name": "Potência ponta"
       }
     },
     "select": {

@@ -145,6 +145,12 @@
       },
       "max_price": {
         "name": "Gehienezko Prezioa"
+      },
+      "valle": {
+        "name": "Potentzia badea"
+      },
+      "punta": {
+        "name": "Potentzia punta"
       }
     },
     "select": {
