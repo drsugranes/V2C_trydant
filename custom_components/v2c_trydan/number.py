@@ -500,7 +500,9 @@ class _TariffWatts(NumberEntity):
 
     @property
     def native_step(self):
-        return 50
+        # 100 W: el fw 2.5.x resuelve 6021 en unidades de 100 W y el usuario
+        # contrata en bloques de 1 kW; paso de 50 W no tenia sentido.
+        return 100
 
     async def async_set_native_value(self, value):
         if not (self.native_min_value <= value <= self.native_max_value):
