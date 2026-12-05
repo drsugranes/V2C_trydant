@@ -9,9 +9,9 @@ import aiohttp
 
 from .coordinator import V2CtrydanDataUpdateCoordinator
 from .contracted_power_scheduler import async_start as start_contracted_power_scheduler
-from .modbus_io import try_modbus_first
+from .via import execute_write, route_cfg_from_entry
 
-from .const import DOMAIN, CONF_DR134_HOST, CONF_DR134_PORT, DR134_HOST_DEFAULT, DR134_PORT_DEFAULT
+from .const import DOMAIN, CONF_DR134_HOST, CONF_DR134_PORT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,19 +39,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up V2C Trydan from a config entry."""
     hass.data.setdefault(DOMAIN, {})
     
-    ip_address = entry.data[CONF_IP_ADDRESS]
+    # Enrutado (v0.0.13): via preferida (modbus o wifi) + respaldo, definido
+    # en la instalacion/opciones. La via wifi es la API HTTP local del
+    # cargador; la de modbus, el conversor DR134 por cable.
+    route_cfg = route_cfg_from_entry(entry)
+    ip_address = route_cfg["ip"] or entry.data[CONF_IP_ADDRESS]
     
-    # Conversor Modbus (DR134, RS485 -> TCP transparente). Via principal de
-    # todas las escrituras y de la lectura de sensores; la API HTTP local del
-    # cargador queda como reserva (si el Modbus falla, o para los campos que
-    # no tienen registro).
-    modbus_cfg = {
-        "host": entry.data.get(CONF_DR134_HOST) or DR134_HOST_DEFAULT,
-        "port": int(entry.data.get(CONF_DR134_PORT) or DR134_PORT_DEFAULT),
-    }
-
     # Create the coordinator
-    coordinator = V2CtrydanDataUpdateCoordinator(hass, ip_address, modbus_cfg)
+    coordinator = V2CtrydanDataUpdateCoordinator(hass, ip_address, route_cfg)
     
     # Fetch initial data
     await coordinator.async_config_entry_first_refresh()
@@ -73,10 +68,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     # Programador de la potencia contratada por franjas (lun-vie 00:00 y 07:55)
-    # Vias: Modbus RTU/TCP por el conversor (cable) y, de reserva, HTTP del cargador.
+    # Vias: preferida (modbus o wifi) + respaldo, segun la configuracion.
     hass.data[DOMAIN].setdefault("_scheduler_stops", {})
     hass.data[DOMAIN]["_scheduler_stops"][entry.entry_id] = start_contracted_power_scheduler(
-        hass, ip_address, modbus=modbus_cfg
+        hass, ip_address, modbus=route_cfg
     )
 
     async def set_min_intensity(call: ServiceCall):
@@ -86,7 +81,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             min_intensity = int(min_intensity)
             if 6 <= min_intensity <= 32:
                 #_LOGGER.debug(f"Valid min_intensity: {min_intensity}")
-                await async_set_min_intensity(hass, coordinator.ip_address, min_intensity, modbus_cfg=modbus_cfg)
+                await async_set_min_intensity(hass, coordinator.ip_address, min_intensity, route_cfg=route_cfg)
         except ValueError:
             _LOGGER.error(f"Invalid min_intensity: {min_intensity}. Must be an integer.")
 
@@ -96,7 +91,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             dynamic_power_mode = int(dynamic_power_mode)
             if 0 <= dynamic_power_mode <= 7:
                 #_LOGGER.debug(f"Valid dynamic_power_mode: {dynamic_power_mode}")
-                await async_set_dynamic_power_mode(hass, coordinator.ip_address, dynamic_power_mode, modbus_cfg=modbus_cfg)
+                await async_set_dynamic_power_mode(hass, coordinator.ip_address, dynamic_power_mode, route_cfg=route_cfg)
         except ValueError:
             _LOGGER.error(f"Invalid dynamic_power_mode: {dynamic_power_mode}. Must be an integer.")
 
@@ -106,7 +101,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             max_intensity = int(max_intensity)
             if 6 <= max_intensity <= 32:
                 #_LOGGER.debug(f"Valid max_intensity: {max_intensity}")
-                await async_set_max_intensity(hass, coordinator.ip_address, max_intensity, modbus_cfg=modbus_cfg)
+                await async_set_max_intensity(hass, coordinator.ip_address, max_intensity, route_cfg=route_cfg)
         except ValueError:
             _LOGGER.error(f"Invalid max_intensity: {max_intensity}. Must be an integer.")
 
@@ -116,7 +111,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             intensity = int(intensity)
             if 6 <= intensity <= 32:
                 #_LOGGER.debug(f"Valid intensity: {intensity}")
-                await async_set_intensity(hass, coordinator.ip_address, intensity, modbus_cfg=modbus_cfg)
+                await async_set_intensity(hass, coordinator.ip_address, intensity, route_cfg=route_cfg)
         except ValueError:
             _LOGGER.error(f"Invalid intensity: {intensity}. Must be an integer.")
 
@@ -130,7 +125,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     if entry:
                         ip_address = coordinator.ip_address
                         #_LOGGER.debug(f"Calling async_set_min_intensity with IP: {ip_address} and min_intensity: {min_intensity}")
-                        await async_set_min_intensity(hass, ip_address, min_intensity, modbus_cfg=modbus_cfg)
+                        await async_set_min_intensity(hass, ip_address, min_intensity, route_cfg=route_cfg)
                 else:
                     _LOGGER.error("v2c_min_intensity must be between 6 y 32")
             except ValueError:
@@ -148,7 +143,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     if entry:
                         ip_address = coordinator.ip_address
                         #_LOGGER.debug(f"Calling async_set_dynamic_power_mode with IP: {ip_address} and dynamic_power_mode: {dynamic_power_mode}")
-                        await async_set_dynamic_power_mode(hass, coordinator.ip_address, dynamic_power_mode, modbus_cfg=modbus_cfg)
+                        await async_set_dynamic_power_mode(hass, coordinator.ip_address, dynamic_power_mode, route_cfg=route_cfg)
                 else:
                     _LOGGER.error("v2c_dynamic_power_mode must be between 0 y 7")
             except ValueError:
@@ -166,7 +161,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     if entry:
                         ip_address = coordinator.ip_address
                         #_LOGGER.debug(f"Calling async_set_max_intensity with IP: {ip_address} and max_intensity: {max_intensity}")
-                        await async_set_max_intensity(hass, coordinator.ip_address, max_intensity, modbus_cfg=modbus_cfg)
+                        await async_set_max_intensity(hass, coordinator.ip_address, max_intensity, route_cfg=route_cfg)
                 else:
                     _LOGGER.error("v2c_max_intensity must be between 6 y 32")
             except ValueError:
@@ -208,47 +203,47 @@ WRITE_MAP = {
 }
 
 
-async def _write_by_name(hass, ip_address, name, value, modbus_cfg=None):
-    """Escribe por Modbus primero; si no hay conversor o falla, via HTTP local."""
+async def _write_by_name(hass, ip_address, name, value, route_cfg=None):
+    """Escribe por la via configurada (preferida + respaldo, v0.0.13)."""
     write_ref, read_ref = WRITE_MAP[name]
-    via, detail = await try_modbus_first(modbus_cfg, write_ref, value, read_ref)
-    if via == "modbus":
-        _LOGGER.info("%s = %d: %s", name, value, detail)
-        return
-    _LOGGER.debug("%s = %d: %s; via HTTP local", name, value, detail)
-    url = f"http://{ip_address}/write/{name}={value}"
-    session = async_get_clientsession(hass)
-    async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as response:
-        response.raise_for_status()
+
+    async def _http():
+        url = f"http://{ip_address}/write/{name}={value}"
+        session = async_get_clientsession(hass)
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as response:
+            response.raise_for_status()
+
+    via, detail = await execute_write(route_cfg, write_ref, value, read_ref, _http)
+    _LOGGER.info("%s = %d: %s", name, value, detail)
 
 
-async def async_set_min_intensity(hass: HomeAssistant, ip_address: str, min_intensity: int, modbus_cfg: dict | None = None):
+async def async_set_min_intensity(hass: HomeAssistant, ip_address: str, min_intensity: int, route_cfg: dict | None = None):
     """Set minimum charging intensity (Modbus 6017 primero, HTTP de reserva)."""
     try:
-        await _write_by_name(hass, ip_address, "MinIntensity", min_intensity, modbus_cfg)
+        await _write_by_name(hass, ip_address, "MinIntensity", min_intensity, route_cfg)
     except aiohttp.ClientError as err:
         _LOGGER.error(f"Error setting min intensity: {err}")
 
 
-async def async_set_max_intensity(hass: HomeAssistant, ip_address: str, max_intensity: int, modbus_cfg: dict | None = None):
+async def async_set_max_intensity(hass: HomeAssistant, ip_address: str, max_intensity: int, route_cfg: dict | None = None):
     """Set maximum charging intensity (Modbus 6018 primero, HTTP de reserva)."""
     try:
-        await _write_by_name(hass, ip_address, "MaxIntensity", max_intensity, modbus_cfg)
+        await _write_by_name(hass, ip_address, "MaxIntensity", max_intensity, route_cfg)
     except aiohttp.ClientError as err:
         _LOGGER.error(f"Error setting max intensity: {err}")
 
 
-async def async_set_dynamic_power_mode(hass: HomeAssistant, ip_address: str, dynamic_power_mode: int, modbus_cfg: dict | None = None):
+async def async_set_dynamic_power_mode(hass: HomeAssistant, ip_address: str, dynamic_power_mode: int, route_cfg: dict | None = None):
     """Set dynamic power mode (Modbus 6020 primero, HTTP de reserva)."""
     try:
-        await _write_by_name(hass, ip_address, "DynamicPowerMode", dynamic_power_mode, modbus_cfg)
+        await _write_by_name(hass, ip_address, "DynamicPowerMode", dynamic_power_mode, route_cfg)
     except aiohttp.ClientError as err:
         _LOGGER.error(f"Error setting dynamic power mode: {err}")
 
 
-async def async_set_intensity(hass: HomeAssistant, ip_address: str, intensity: int, modbus_cfg: dict | None = None):
+async def async_set_intensity(hass: HomeAssistant, ip_address: str, intensity: int, route_cfg: dict | None = None):
     """Set charging intensity (Modbus 6013 primero, HTTP de reserva)."""
     try:
-        await _write_by_name(hass, ip_address, "Intensity", intensity, modbus_cfg)
+        await _write_by_name(hass, ip_address, "Intensity", intensity, route_cfg)
     except aiohttp.ClientError as err:
         _LOGGER.error(f"Error setting intensity: {err}")

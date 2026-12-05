@@ -44,16 +44,17 @@ def arreglar_json_invalido(json_str: str) -> dict:
         raise UpdateFailed(f"Error al parsear los datos JSON: {str(e)}")
 
 class V2CtrydanDataUpdateCoordinator(DataUpdateCoordinator):
-    def __init__(self, hass, ip_address, modbus_cfg=None):
+    def __init__(self, hass, ip_address, route_cfg=None):
         self.ip_address = ip_address
         self.error_reportado = False
         self._session = None
         self._consecutive_errors = 0
         self.MAX_CONSECUTIVE_ERRORS = 5
-        # Modbus-first: si hay conversor configurado, el bloque 3010..3045 es
-        # la fuente principal y la API HTTP local solo hace de backfill
-        # (campos sin registro y el 3029, no fiable por Modbus en 2.5.x).
-        self._modbus = modbus_cfg if (modbus_cfg and modbus_cfg.get("host")) else None
+        # Enrutado (v0.0.13): via preferida (modbus o wifi) y, si esta
+        # permitido, la otra como reserva. Sin IP de conversor, solo wifi.
+        # La API HTTP local sigue haciendo de backfill de los campos sin
+        # registro (ID, SSID, ...) y del 3029, no fiable en 2.5.x.
+        self._route_cfg = route_cfg
         self._last_via = None
 
         super().__init__(
@@ -71,6 +72,13 @@ class V2CtrydanDataUpdateCoordinator(DataUpdateCoordinator):
             else:
                 _LOGGER.warning("Fuente de datos cambio: %s -> %s", self._last_via, via)
             self._last_via = via
+
+    def _on_success(self, via):
+        if self._consecutive_errors > 0 or self.error_reportado:
+            _LOGGER.info(f"Connection to {self.ip_address} restored")
+        self.error_reportado = False
+        self._consecutive_errors = 0
+        self._announce_source(via)
 
     async def _http_once(self):
         """Una sola peticion HTTP (sin reintentos) para el backfill.
@@ -90,69 +98,78 @@ class V2CtrydanDataUpdateCoordinator(DataUpdateCoordinator):
                 return arreglar_json_invalido(text)
 
     async def _async_update_data(self):
-        """Fetch data: Modbus primero (bloque 3010..3045), HTTP local de reserva."""
-        modbus_data = None
-        if self._modbus:
-            try:
-                from .modbus_io import read_sensor_block
-                modbus_data = await read_sensor_block(
-                    self._modbus["host"],
-                    int(self._modbus.get("port", 502)),
-                    int(self._modbus.get("unit", 20)),
-                )
-            except Exception as exc:  # noqa: BLE001 - cae a la via HTTP
-                _LOGGER.debug("Lectura Modbus fallida (%s); via HTTP", exc)
+        """Fetch data: via preferida y reserva (v0.0.13), en el orden configurado.
 
-        if modbus_data is None:
-            # Via HTTP completa, con reintentos (comportamiento anterior).
+        - modbus: bloque 3010..3045 en una transaccion; si la via wifi esta
+          permitida, backfill de una sola vez para los campos sin registro
+          (ID, SSID, ...) y el ContractedPower (3029 no fiable en 2.5.x).
+        - wifi: API local completa, con reintentos.
+        Si ninguna via da datos (o solo estaba permitida una y fallo),
+        se lanza UpdateFailed y las entidades quedan no disponibles.
+        """
+        from .via import via_order
+        route = self._route_cfg or {}
+        order = via_order(route)
+        errors = []
+        for via in order:
+            if via == "modbus":
+                host = str(route.get("host") or "").strip()
+                if not host:
+                    errors.append("Modbus: sin IP de conversor")
+                    continue
+                try:
+                    from .modbus_io import read_sensor_block
+                    modbus_data = await read_sensor_block(
+                        host,
+                        int(route.get("port", 502)),
+                        int(route.get("unit", 20)),
+                    )
+                except Exception as exc:  # noqa: BLE001 - probamos la siguiente via
+                    _LOGGER.debug("Lectura Modbus fallida (%s); siguiente via", exc)
+                    errors.append(f"Modbus: {exc}")
+                    continue
+                via_used = "modbus"
+                if "wifi" in order:
+                    try:
+                        http_data = await self._http_once()
+                        merged = {**http_data, **modbus_data}
+                        if modbus_data.get("ContractedPower") in (0, -1, None) and "ContractedPower" in http_data:
+                            merged["ContractedPower"] = http_data["ContractedPower"]
+                        modbus_data = merged
+                        via_used = "modbus+http"
+                    except Exception:  # noqa: BLE001 - la WiFi no es requisito
+                        pass
+                modbus_data["_via"] = via_used
+                self._on_success(via_used)
+                return modbus_data
+
+            # via == "wifi"
             try:
                 if self._session is None:
                     self._session = async_get_clientsession(self.hass)
                 data = await self._async_get_json(self._session, f"http://{self.ip_address}/RealTimeData")
-
-                if self.error_reportado or self._consecutive_errors > 0:
-                    self.error_reportado = False
-                    self._consecutive_errors = 0
-                    _LOGGER.info(f"Connection to {self.ip_address} restored")
-
-                data["_via"] = "http"
-                self._announce_source("http")
-                return data
             except RetryError as e:
-                self._consecutive_errors += 1
-                if self._consecutive_errors >= self.MAX_CONSECUTIVE_ERRORS:
-                    if not self.error_reportado:
-                        self.error_reportado = True
-                        _LOGGER.error(
-                            f"Persistent connection issues with {self.ip_address} after {self._consecutive_errors} attempts. "
-                            "Consider checking device connectivity."
-                        )
-                raise UpdateFailed(f"Failed to connect to {self.ip_address} after multiple retries: {e}")
+                errors.append(f"HTTP local: {e}")
+                continue
             except Exception as e:
-                self._consecutive_errors += 1
-                if not self.error_reportado:
-                    self.error_reportado = True
-                    _LOGGER.error(f"Unexpected error communicating with {self.ip_address}: {e}")
-                raise UpdateFailed(f"Error fetching data from {self.ip_address}: {e}")
+                errors.append(f"HTTP local: {e}")
+                continue
+            data["_via"] = "http"
+            self._on_success("http")
+            return data
 
-        # Modbus dio los datos: backfill HTTP de una sola vez (sin reintentos)
-        # para los campos que no tienen registro (ID, SSID, IP, SignalStatus,
-        # FirmwareVersion...) y para el ContractedPower, cuyo 3029 no es
-        # fiable por Modbus en fw 2.5.x (-1/0). Si la WiFi esta caida, los
-        # datos de Modbus bastan para las entidades.
-        via = "modbus"
-        try:
-            http_data = await self._http_once()
-            merged = {**http_data, **modbus_data}
-            if modbus_data.get("ContractedPower") in (0, -1, None) and "ContractedPower" in http_data:
-                merged["ContractedPower"] = http_data["ContractedPower"]
-            modbus_data = merged
-            via = "modbus+http"
-        except Exception:  # noqa: BLE001 - la WiFi es alternativa, no requisito
-            pass
-        modbus_data["_via"] = via
-        self._announce_source(via)
-        return modbus_data
+        # Ninguna via dio datos
+        self._consecutive_errors += 1
+        if self._consecutive_errors >= self.MAX_CONSECUTIVE_ERRORS:
+            if not self.error_reportado:
+                self.error_reportado = True
+                _LOGGER.error(
+                    f"Sin datos del cargador tras {self._consecutive_errors} fallos: "
+                    "; ".join(errors)
+                )
+        raise UpdateFailed(
+            f"Sin datos por ninguna via configurada: {'; '.join(errors)}"
+        )
 
     @retry(stop=stop_after_attempt(3), wait=wait_fixed(2))
     async def _async_get_json(self, session, url):

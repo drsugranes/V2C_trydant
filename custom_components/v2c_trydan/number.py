@@ -10,14 +10,12 @@ import aiohttp
 import asyncio
 
 from . import DOMAIN
-from .modbus_io import try_modbus_first
+from .via import execute_write, route_cfg_from_entry
 from .const import (
     CONF_DR134_HOST,
     CONF_DR134_PORT,
     DEFAULT_WATTS_PUNTA,
     DEFAULT_WATTS_VALLE,
-    DR134_HOST_DEFAULT,
-    DR134_PORT_DEFAULT,
     UNIQUE_PUNTA,
     UNIQUE_VALLE,
     WATTS_MAX,
@@ -27,35 +25,33 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    ip_address = config_entry.data[CONF_IP_ADDRESS]
+    ip_address = route_cfg_from_entry(config_entry)["ip"] or config_entry.data[CONF_IP_ADDRESS]
     _LOGGER.info(f"Setting up number entities with IP address: {ip_address}")
     
     # Get the coordinator from hass data
     coordinator = hass.data[DOMAIN][config_entry.entry_id]
 
-    # Mismo conversor Modbus que usa el programador (para aplicarlo al momento)
-    modbus_cfg = {
-        "host": config_entry.data.get(CONF_DR134_HOST) or DR134_HOST_DEFAULT,
-        "port": int(config_entry.data.get(CONF_DR134_PORT) or DR134_PORT_DEFAULT),
-    }
+    # Enrutado (v0.0.13): via preferida + respaldo, definido en la
+    # instalacion/opciones.
+    route_cfg = route_cfg_from_entry(config_entry)
 
-    async_add_entities([MaxIntensityNumber(coordinator, modbus_cfg)])
-    async_add_entities([MinIntensityNumber(coordinator, modbus_cfg)])
+    async_add_entities([MaxIntensityNumber(coordinator, route_cfg)])
+    async_add_entities([MinIntensityNumber(coordinator, route_cfg)])
     async_add_entities([KmToChargeNumber(hass, ip_address)])
-    async_add_entities([IntensityNumber(coordinator, modbus_cfg)])
+    async_add_entities([IntensityNumber(coordinator, route_cfg)])
     async_add_entities([MaxPrice(hass, ip_address)])
-    async_add_entities([ValleWatts(hass, ip_address, modbus_cfg)])
-    async_add_entities([PuntaWatts(hass, ip_address, modbus_cfg)])
+    async_add_entities([ValleWatts(hass, ip_address, route_cfg)])
+    async_add_entities([PuntaWatts(hass, ip_address, route_cfg)])
 
 class MaxIntensityNumber(CoordinatorEntity, NumberEntity):
     """Representation of max intensity number entity."""
     
-    def __init__(self, coordinator, modbus_cfg=None):
+    def __init__(self, coordinator, route_cfg=None):
         """Initialize the number entity."""
         super().__init__(coordinator)
         self._coordinator = coordinator
         self._ip_address = coordinator.ip_address
-        self._modbus_cfg = modbus_cfg
+        self._route_cfg = route_cfg
         self._attr_has_entity_name = True
         self._attr_translation_key = "max_intensity"
 
@@ -118,48 +114,34 @@ class MaxIntensityNumber(CoordinatorEntity, NumberEntity):
             _LOGGER.error(f"v2c_max_intensity must be between {min_val} and {max_val}")
             
     async def _set_max_intensity(self, max_intensity):
-        """Set max intensity: Modbus 6018 primero (readback 3026), HTTP de reserva."""
+        """Set max intensity: registro 6018 (readback 3026), via preferida + respaldo."""
         if not self._ip_address:
             _LOGGER.error("IP address not available for MaxIntensityNumber")
             return
-            
-        via, detail = await try_modbus_first(self._modbus_cfg, 6018, max_intensity, 3026)
-        if via == "modbus":
-            _LOGGER.info("Max intensity %d A: %s", max_intensity, detail)
-            return
-        _LOGGER.debug("Max intensity %d A: %s; via HTTP local", max_intensity, detail)
+        ip = self._ip_address
 
-        session = async_get_clientsession(self.hass)
-        url = f"http://{self._ip_address}/write/MaxIntensity={max_intensity}"
-        try:
+        async def _http():
+            session = async_get_clientsession(self.hass)
+            url = f"http://{ip}/write/MaxIntensity={max_intensity}"
             timeout = aiohttp.ClientTimeout(total=5, connect=2)
             async with session.get(url, timeout=timeout) as response:
                 response.raise_for_status()
                 response_text = await response.text()
-                
-                # Check if device returned an error
                 if response_text.strip().upper() == "ERROR":
-                    _LOGGER.error(f"Device returned ERROR when setting max intensity to {max_intensity}")
                     raise ValueError(f"Device rejected max intensity value {max_intensity}")
-        except asyncio.TimeoutError as err:
-            _LOGGER.error(f"Timeout setting max intensity: {err}")
-            raise
-        except aiohttp.ClientError as err:
-            _LOGGER.error(f"HTTP error setting max intensity: {err}")
-            raise
-        except Exception as err:
-            _LOGGER.error(f"Unexpected error setting max intensity: {err}")
-            raise
+
+        via, detail = await execute_write(self._route_cfg, 6018, max_intensity, 3026, _http)
+        _LOGGER.info("Max intensity %d A: %s", max_intensity, detail)
 
 class MinIntensityNumber(CoordinatorEntity, NumberEntity):
     """Representation of min intensity number entity."""
     
-    def __init__(self, coordinator, modbus_cfg=None):
+    def __init__(self, coordinator, route_cfg=None):
         """Initialize the number entity."""
         super().__init__(coordinator)
         self._coordinator = coordinator
         self._ip_address = coordinator.ip_address
-        self._modbus_cfg = modbus_cfg
+        self._route_cfg = route_cfg
         self._attr_has_entity_name = True
         self._attr_translation_key = "min_intensity"
 
@@ -222,38 +204,24 @@ class MinIntensityNumber(CoordinatorEntity, NumberEntity):
             _LOGGER.error(f"v2c_min_intensity must be between {min_val} and {max_val}")
             
     async def _set_min_intensity(self, min_intensity):
-        """Set min intensity: Modbus 6017 primero (readback 3025), HTTP de reserva."""
+        """Set min intensity: registro 6017 (readback 3025), via preferida + respaldo."""
         if not self._ip_address:
             _LOGGER.error("IP address not available for MinIntensityNumber")
             return
-            
-        via, detail = await try_modbus_first(self._modbus_cfg, 6017, min_intensity, 3025)
-        if via == "modbus":
-            _LOGGER.info("Min intensity %d A: %s", min_intensity, detail)
-            return
-        _LOGGER.debug("Min intensity %d A: %s; via HTTP local", min_intensity, detail)
+        ip = self._ip_address
 
-        session = async_get_clientsession(self.hass)
-        url = f"http://{self._ip_address}/write/MinIntensity={min_intensity}"
-        try:
+        async def _http():
+            session = async_get_clientsession(self.hass)
+            url = f"http://{ip}/write/MinIntensity={min_intensity}"
             timeout = aiohttp.ClientTimeout(total=5, connect=2)
             async with session.get(url, timeout=timeout) as response:
                 response.raise_for_status()
                 response_text = await response.text()
-                
-                # Check if device returned an error
                 if response_text.strip().upper() == "ERROR":
-                    _LOGGER.error(f"Device returned ERROR when setting min intensity to {min_intensity}")
                     raise ValueError(f"Device rejected min intensity value {min_intensity}")
-        except asyncio.TimeoutError as err:
-            _LOGGER.error(f"Timeout setting min intensity: {err}")
-            raise
-        except aiohttp.ClientError as err:
-            _LOGGER.error(f"HTTP error setting min intensity: {err}")
-            raise
-        except Exception as err:
-            _LOGGER.error(f"Unexpected error setting min intensity: {err}")
-            raise
+
+        via, detail = await execute_write(self._route_cfg, 6017, min_intensity, 3025, _http)
+        _LOGGER.info("Min intensity %d A: %s", min_intensity, detail)
 
 
 class KmToChargeNumber(NumberEntity):
@@ -316,14 +284,20 @@ class KmToChargeNumber(NumberEntity):
 class IntensityNumber(CoordinatorEntity, NumberEntity):
     """Representation of intensity number entity."""
     
-    def __init__(self, coordinator, modbus_cfg=None):
+    def __init__(self, coordinator, route_cfg=None):
         """Initialize the number entity."""
         super().__init__(coordinator)
         self._coordinator = coordinator
         self._ip_address = coordinator.ip_address
-        self._modbus_cfg = modbus_cfg
+        self._route_cfg = route_cfg
         self._attr_has_entity_name = True
         self._attr_translation_key = "intensity"
+        # fw 2.5.x: la REF 3021 (Intensity) ya no es el setpoint del usuario,
+        # es la oferta dinamica viva y vale 0 cuando la oferta es 0. Esta
+        # entidad es la intensidad SELECCIONADA (lo que se escribe en 6013),
+        # asi que refleja el ultimo valor fijado, no la oferta instantanea.
+        # Sin fijar por el usuario, se toma del coordinador si es coherente.
+        self._selected = None
 
     @property
     def unique_id(self):
@@ -351,9 +325,22 @@ class IntensityNumber(CoordinatorEntity, NumberEntity):
 
     @property
     def native_value(self):
-        """Return the current value from device data."""
+        """Intensidad seleccionada (ultimo valor fijado por el usuario).
+
+        NO lee la REF 3021 del coordinador: en fw 2.5.x esa lectura es la
+        oferta dinamica viva (0 cuando la oferta es 0) y haria que la entidad
+        se "vuelva a 0" sola aunque el setpoint real (6013) no haya cambiado.
+        """
+        if self._selected is not None:
+            return self._selected
         if self._coordinator.data:
-            return self._coordinator.data.get('Intensity', 6)
+            v = self._coordinator.data.get('Intensity')
+            try:
+                iv = int(v)
+            except (TypeError, ValueError):
+                iv = None
+            if iv is not None and 1 <= iv <= 32:
+                return iv
         return 6
 
     @property
@@ -379,32 +366,28 @@ class IntensityNumber(CoordinatorEntity, NumberEntity):
         int_value = int(value)
         if self.native_min_value <= int_value <= self.native_max_value:
             await self._set_intensity(int_value)
+            self._selected = int_value
+            self.async_write_ha_state()
             # Request coordinator update after setting value
             await self._coordinator.async_request_refresh()
         else:
             _LOGGER.error("v2c_intensity must be between {} and {}".format(self.native_min_value, self.native_max_value))
             
     async def _set_intensity(self, intensity):
-        """Set intensity: Modbus 6013 primero (ACK, sin readback en fw 2.5.x), HTTP de reserva."""
+        """Set intensity: registro 6013 (ACK, sin readback en fw 2.5.x), via preferida + respaldo."""
         if not self._ip_address:
             _LOGGER.error("IP address not available for IntensityNumber")
             return
-            
-        via, detail = await try_modbus_first(self._modbus_cfg, 6013, intensity, None)
-        if via == "modbus":
-            _LOGGER.info("Intensity %d A: %s", intensity, detail)
-            return
-        _LOGGER.debug("Intensity %d A: %s; via HTTP local", intensity, detail)
+        ip = self._ip_address
 
-        session = async_get_clientsession(self.hass)
-        url = f"http://{self._ip_address}/write/Intensity={intensity}"
-        try:
+        async def _http():
+            session = async_get_clientsession(self.hass)
+            url = f"http://{ip}/write/Intensity={intensity}"
             async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as response:
                 response.raise_for_status()
-                _LOGGER.debug(f"Intensity set successfully to {intensity}")
-        except aiohttp.ClientError as err:
-            _LOGGER.error(f"Error setting intensity: {err}")
-            raise
+
+        via, detail = await execute_write(self._route_cfg, 6013, intensity, None, _http)
+        _LOGGER.info("Intensity %d A: %s", intensity, detail)
 
 class MaxPrice(NumberEntity):
     """Representation of max price number entity."""
@@ -476,11 +459,11 @@ class _TariffWatts(NumberEntity):
     translation = ""
     default = 0
 
-    def __init__(self, hass, ip_address, modbus_cfg=None):
+    def __init__(self, hass, ip_address, route_cfg=None):
         """Initialize the tariff watts number entity."""
         self._hass = hass
         self._ip_address = ip_address
-        self._modbus_cfg = modbus_cfg
+        self._route_cfg = route_cfg
         self._state = self.default
         self._attr_has_entity_name = True
         self._attr_translation_key = self.translation
@@ -546,7 +529,7 @@ class _TariffWatts(NumberEntity):
             if active_tariff_now(self._hass) == self.tariff:
                 await apply_tariff_now(
                     self._hass, self.tariff, self._ip_address,
-                    self._modbus_cfg, self._state,
+                    self._route_cfg, self._state,
                 )
             else:
                 _LOGGER.info(

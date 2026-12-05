@@ -6,7 +6,22 @@ from homeassistant.helpers import config_validation as cv
 import aiohttp
 import asyncio
 
-from .const import DOMAIN, CONF_IP_ADDRESS, CONF_KWH_PER_100KM, CONF_PRECIO_LUZ, CONF_DR134_HOST, CONF_DR134_PORT, DR134_HOST_DEFAULT, DR134_PORT_DEFAULT
+from .const import (
+    CONF_IP_ADDRESS,
+    CONF_KWH_PER_100KM,
+    CONF_PRECIO_LUZ,
+    CONF_DR134_HOST,
+    CONF_DR134_PORT,
+    CONF_VIA_PREFERIDA,
+    CONF_PERMITIR_RESPALDO,
+    DR134_HOST_DEFAULT,
+    DR134_PORT_DEFAULT,
+    PERMITIR_RESPALDO_DEFAULT,
+    VIA_MODBUS,
+    VIA_PREFERIDA_DEFAULT,
+    VIA_WIFI,
+    DOMAIN,
+)
 
 DATA_SCHEMA = vol.Schema(
     {
@@ -15,12 +30,26 @@ DATA_SCHEMA = vol.Schema(
             CONF_DR134_HOST,
             description={
                 "suggested_value": DR134_HOST_DEFAULT,
-                "description": "IP del conversor RTU/TCP (DR134); vacio = usar solo HTTP",
+                "description": "IP del conversor RTU/TCP (DR134); vacio = usar solo la via wifi",
             },
         ): str,
         vol.Optional(
             CONF_DR134_PORT, description={"suggested_value": DR134_PORT_DEFAULT}
         ): vol.Coerce(int),
+        vol.Required(
+            CONF_VIA_PREFERIDA,
+            description={
+                "suggested_value": VIA_PREFERIDA_DEFAULT,
+                "description": "via preferida: modbus (cable DR134) o wifi (HTTP del cargador)",
+            },
+        ): vol.In([VIA_MODBUS, VIA_WIFI]),
+        vol.Required(
+            CONF_PERMITIR_RESPALDO,
+            description={
+                "suggested_value": PERMITIR_RESPALDO_DEFAULT,
+                "description": "usar la otra via como reserva si la preferida falla",
+            },
+        ): bool,
     }
 )
 
@@ -88,8 +117,16 @@ class V2CtrydanOptionsFlowHandler(config_entries.OptionsFlowWithConfigEntry):
     def __init__(self, config_entry: config_entries.ConfigEntry):
         """Initialize options flow."""
         super().__init__(config_entry)
+        data = config_entry.data
         self.current_kwh_per_100km = config_entry.options.get(CONF_KWH_PER_100KM, 20.8)
         self.current_precio_luz = config_entry.options.get(CONF_PRECIO_LUZ, "sensor.pvpc")
+        self.current_via = config_entry.options.get(
+            CONF_VIA_PREFERIDA, data.get(CONF_VIA_PREFERIDA, VIA_PREFERIDA_DEFAULT)
+        )
+        self.current_respaldo = config_entry.options.get(
+            CONF_PERMITIR_RESPALDO,
+            data.get(CONF_PERMITIR_RESPALDO, PERMITIR_RESPALDO_DEFAULT),
+        )
 
     async def async_step_init(self, user_input=None):
         if user_input is not None:
@@ -103,6 +140,20 @@ class V2CtrydanOptionsFlowHandler(config_entries.OptionsFlowWithConfigEntry):
                 vol.Optional(
                     CONF_PRECIO_LUZ, description={"suggested_value": self.current_precio_luz}
                 ): str,
+                vol.Required(
+                    CONF_VIA_PREFERIDA,
+                    description={
+                        "suggested_value": self.current_via,
+                        "description": "via preferida: modbus (cable DR134) o wifi (HTTP del cargador)",
+                    },
+                ): vol.In([VIA_MODBUS, VIA_WIFI]),
+                vol.Required(
+                    CONF_PERMITIR_RESPALDO,
+                    description={
+                        "suggested_value": self.current_respaldo,
+                        "description": "usar la otra via como reserva si la preferida falla",
+                    },
+                ): bool,
             }
         )
 

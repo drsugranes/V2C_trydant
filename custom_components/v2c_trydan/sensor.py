@@ -38,6 +38,7 @@ from homeassistant.helpers.update_coordinator import (
 
 from .const import DOMAIN, CONF_KWH_PER_100KM, CONF_PRECIO_LUZ
 from .coordinator import V2CtrydanDataUpdateCoordinator
+from .via import route_cfg_from_entry
 from .number import KmToChargeNumber
 
 DEPENDENCIES = ["switch"]
@@ -190,7 +191,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry, async_add_entitie
     if not coordinator:
         # Create coordinator as fallback
         _LOGGER.info("Creating coordinator as fallback for sensor platform")
-        coordinator = V2CtrydanDataUpdateCoordinator(hass, ip_address)
+        coordinator = V2CtrydanDataUpdateCoordinator(
+            hass, ip_address, route_cfg_from_entry(config_entry)
+        )
         try:
             await coordinator.async_config_entry_first_refresh()
             hass.data[DOMAIN][config_entry.entry_id] = coordinator
@@ -232,7 +235,6 @@ class V2CtrydanSensor(CoordinatorEntity, SensorEntity):
         self._config_entry_id = config_entry_id
         self.imax_old = 0
         self.imin_old = 0
-        self.i_old = 0
         self.carga_previo = 0
         self._last_reset = None
         self._attr_has_entity_name = True
@@ -316,15 +318,11 @@ class V2CtrydanSensor(CoordinatorEntity, SensorEntity):
                 )
                 self.imax_old = value
 
-    async def update_intensity(self, value):
-        if self.i_old != value:
-            if self.hass.states.get("number.intensity") is not None:
-                await self.hass.services.async_call(
-                    "number",
-                    "set_value",
-                    {"entity_id": "number.intensity", "value": float(value)},
-                )
-                self.i_old = value
+    # NOTA (v0.0.13): aqui existia update_intensity(), que empujaba la REF
+    # 3021 hacia number.intensity. En fw 2.5.x la 3021 es la oferta dinamica
+    # viva (0 cuando la oferta es 0), NO el setpoint del usuario, y ese
+    # feedback hacia que la intensidad seleccionada se "volviera a 0". El
+    # setpoint lo gestiona la entidad number (ultimo valor fijado).
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
@@ -338,9 +336,6 @@ class V2CtrydanSensor(CoordinatorEntity, SensorEntity):
         if self._data_key == "MaxIntensity" and self._data_key in self.coordinator.data:
             self.hass.async_create_task(self.update_max_intensity(self.coordinator.data[self._data_key]))
 
-        if self._data_key == "Intensity" and self._data_key in self.coordinator.data:
-            self.hass.async_create_task(self.update_intensity(self.coordinator.data[self._data_key]))
-
         self.async_on_remove(self.coordinator.async_add_listener(self.update_numbers))
 
     @callback
@@ -353,9 +348,6 @@ class V2CtrydanSensor(CoordinatorEntity, SensorEntity):
 
         if self._data_key == "MaxIntensity" and self._data_key in self.coordinator.data:
             self.hass.async_create_task(self.update_max_intensity(self.coordinator.data[self._data_key]))
-
-        if self._data_key == "Intensity" and self._data_key in self.coordinator.data:
-            self.hass.async_create_task(self.update_intensity(self.coordinator.data[self._data_key]))
 
 
     @property

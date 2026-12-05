@@ -16,10 +16,13 @@ cambiarlas el programador se re-arma sin reinicio.
 Si el valor cambia mientras su franja esta activa, se aplica al momento
 (lo piden las entidades number); fuera de su franja, en el proximo fuego.
 
-Vias de escritura (por orden):
-1. Modbus RTU sobre TCP a traves del conversor (DR134): registro 6021,
-   eco 3029. Va por cable, sin tocar la WiFi del cargador.
-2. HTTP local del cargador (reserva si Modbus falla o no esta configurado).
+Vias de escritura (v0.0.13):
+Se intenta la via preferida (modbus o wifi) y, si permitir_respaldo esta
+activo, la otra via hace de reserva solo si la preferida falla:
+- modbus: Modbus RTU sobre TCP a traves del conversor DR134, registro 6021,
+  eco 3029. Va por cable, sin tocar la WiFi del cargador.
+- wifi: HTTP local del cargador (interfaz WiFi). Siempre disponible.
+Si la preferida es wifi y Modbus no esta configurado, solo existe wifi.
 
 Nota: con modo FV Exclusivo o Timed Power activo el firmware acepta 6021
 pero no lo aplica, y el eco 3029 devuelve -1; el log lo distingue de un
@@ -61,6 +64,8 @@ from .const import (
 )
 from .coordinator import arreglar_json_invalido
 from .contracted_power_modbus import set_contracted_power
+from .via import via_order
+from .const import VIA_MODBUS, VIA_WIFI
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -169,9 +174,9 @@ def active_tariff_now(hass: HomeAssistant) -> str:
 
 
 async def apply_tariff_now(hass: HomeAssistant, tariff: str, ip: str,
-                           modbus: dict | None, watts: int) -> None:
+                           route_cfg: dict | None, watts: int) -> None:
     """Aplica watts al momento (cambio de valor dentro de su franja)."""
-    await _apply_contracted_power(hass, ip, modbus, f"manual ({tariff})", int(watts))
+    await _apply_contracted_power(hass, ip, route_cfg, f"manual ({tariff})", int(watts))
 
 
 async def _resolve_watts_entry(hass: HomeAssistant, entry: dict) -> int:
@@ -221,55 +226,79 @@ async def _write_contracted_power(hass: HomeAssistant, ip: str, watts: int) -> o
         return None
 
 
-async def _apply_contracted_power(hass: HomeAssistant, ip: str, modbus: dict | None,
+async def _apply_contracted_power(hass: HomeAssistant, ip: str, route_cfg: dict | None,
                                   label: str, watts: int) -> None:
-    """Aplica la potencia contratada: Modbus primero, HTTP de reserva."""
-    result = None
-    if modbus is not None:
-        try:
-            result = await set_contracted_power(
-                modbus["host"], modbus["port"], watts,
-                unit=modbus.get("unit", 20),
-            )
-        except Exception as exc:  # noqa: BLE001 - no hay que matar al timer
-            result = {"ok": False, "readback": None, "error": str(exc)}
+    """Aplica la potencia contratada por las vias en orden (preferida + respaldo).
 
-    if result is not None and result["ok"]:
-        _report_modbus(label, watts, result)
-        return
+    - via modbus: set_contracted_power (6021 en unidades de 100 W en fw 2.5.x,
+      eco 3029). Si ACKea y el readback cuadra (o es no fiable documentado),
+      cuenta como aplicado.
+    - via wifi: HTTP local del cargador, con confirmacion por lectura.
+    Si la via preferida es modbus y falla, la reserva HTTP lleva en el log el
+    motivo del fallo de Modbus. Si ninguna via lo consigue, ERROR final.
+    """
+    cfg = route_cfg or {}
+    order = via_order(cfg)
+    host = str(cfg.get("host") or "").strip()
+    port = int(cfg.get("port", 502))
+    unit = int(cfg.get("unit", 20))
+    modbus_err = None
 
-    via = "HTTP"
-    if result is not None:
-        _LOGGER.warning(
-            "Modbus %s:%s (unit %s) no pudo fijar ContractedPower: %s",
-            modbus.get("host"), modbus.get("port"), modbus.get("unit", 20), result["error"],
-        )
-        via = f"HTTP, tras fallo de Modbus: {result['error']}"
-    try:
-        actual = await _write_contracted_power(hass, ip, watts)
-    except Exception as exc:  # noqa: BLE001
-        if result is not None:
-            _LOGGER.error(
-                "No se pudo fijar ContractedPower en la franja %s: Modbus (%s) y HTTP (%s)",
-                label, result["error"], exc,
+    for via in order:
+        if via == VIA_MODBUS:
+            if not host:
+                modbus_err = "sin IP de conversor"
+                continue
+            try:
+                result = await set_contracted_power(host, port, watts, unit=unit)
+            except Exception as exc:  # noqa: BLE001 - no hay que matar al timer
+                result = {"ok": False, "readback": None, "error": str(exc)}
+            if result.get("ok"):
+                _report_modbus(label, watts, result)
+                return
+            modbus_err = result.get("error") or "fallo desconocido"
+            _LOGGER.warning(
+                "Modbus %s:%s (unit %s) no pudo fijar ContractedPower: %s",
+                host, port, unit, modbus_err,
             )
-        else:
-            _LOGGER.error(
-                "No se pudo fijar ContractedPower en la franja %s: %s", label, exc
-            )
-        return
-    if actual is None:
-        _LOGGER.info(
-            "ContractedPower fijado a %s W (franja %s, %s; escritura aceptada, "
-            "sin confirmacion por lectura)", watts, label, via,
+        else:  # VIA_WIFI
+            via_label = "HTTP local" if not modbus_err else f"HTTP, tras fallo de Modbus: {modbus_err}"
+            try:
+                actual = await _write_contracted_power(hass, ip, watts)
+            except Exception as exc:  # noqa: BLE001
+                if modbus_err:
+                    _LOGGER.error(
+                        "No se pudo fijar ContractedPower en la franja %s: Modbus (%s) y HTTP (%s)",
+                        label, modbus_err, exc,
+                    )
+                else:
+                    _LOGGER.error(
+                        "No se pudo fijar ContractedPower en la franja %s: %s", label, exc
+                    )
+                return
+            if actual is None:
+                _LOGGER.info(
+                    "ContractedPower fijado a %d W (franja %s, %s; escritura "
+                    "aceptada, sin confirmacion por lectura)",
+                    watts, label, via_label,
+                )
+            elif int(float(actual)) != watts:
+                _LOGGER.warning(
+                    "ContractedPower pedido %d W, el cargador confirma %s W (%s)",
+                    watts, actual, label,
+                )
+            else:
+                _LOGGER.info(
+                    "ContractedPower fijado a %d W (franja %s, %s)",
+                    watts, label, via_label,
+                )
+            return
+
+    # Solo se intento via modbus (sin wifi permitida) y fallo
+    if modbus_err:
+        _LOGGER.error(
+            "No se pudo fijar ContractedPower en la franja %s: %s", label, modbus_err
         )
-    elif int(float(actual)) != watts:
-        _LOGGER.warning(
-            "ContractedPower pedido %s W, el cargador confirma %s W (%s)",
-            watts, actual, via,
-        )
-    else:
-        _LOGGER.info("ContractedPower fijado a %s W (franja %s, %s)", watts, label, via)
 
 
 def _report_modbus(label: str, watts: int, result: dict) -> None:
@@ -305,14 +334,14 @@ def _report_modbus(label: str, watts: int, result: dict) -> None:
 
 
 def async_start(hass: HomeAssistant, ip: str, schedule: list = None,
-                modbus: dict = None) -> callable:
+                route_cfg: dict = None) -> callable:
     """Programa las franjas. Devuelve una funcion que cancela todos los timers.
 
     Las horas de cada franja se resuelven de las entidades time en el momento
     de armar; si una entidad time cambia, el programador se re-arma solo.
 
-    modbus: {"host": ..., "port": ...[, "unit": 20]} del conversor RTU/TCP;
-    None para usar solo HTTP.
+    route_cfg: config de enrutado (via preferida + respaldo) de via.py;
+    None para usar solo la via wifi (HTTP local).
     """
     if schedule is None:
         schedule = CONTRACTED_POWER_SCHEDULE
@@ -337,7 +366,7 @@ def async_start(hass: HomeAssistant, ip: str, schedule: list = None,
                     _LOGGER.debug("Franja %s: no corresponde a hoy, se omite", label)
                 else:
                     watts = await _resolve_watts_entry(hass, _entry)
-                    await _apply_contracted_power(hass, ip, modbus, label, watts)
+                    await _apply_contracted_power(hass, ip, route_cfg, label, watts)
             except Exception as exc:  # noqa: BLE001 - el timer no puede tirar de HA
                 _LOGGER.error(
                     "No se pudo fijar ContractedPower en la franja %s: %s", label, exc

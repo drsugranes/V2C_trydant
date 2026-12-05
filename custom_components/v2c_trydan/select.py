@@ -9,12 +9,10 @@ import json
 import re
 
 from . import DOMAIN
-from .modbus_io import try_modbus_first
+from .via import execute_write, route_cfg_from_entry
 from .const import (
     CONF_DR134_HOST,
     CONF_DR134_PORT,
-    DR134_HOST_DEFAULT,
-    DR134_PORT_DEFAULT,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -61,24 +59,22 @@ DYNAMIC_POWER_MODE_OPTIONS = [
 ]
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    ip_address = config_entry.data[CONF_IP_ADDRESS]
+    ip_address = route_cfg_from_entry(config_entry)["ip"] or config_entry.data[CONF_IP_ADDRESS]
     
-    # Conversor Modbus: via principal de escritura, HTTP local de reserva.
-    modbus_cfg = {
-        "host": config_entry.data.get(CONF_DR134_HOST) or DR134_HOST_DEFAULT,
-        "port": int(config_entry.data.get(CONF_DR134_PORT) or DR134_PORT_DEFAULT),
-    }
+    # Enrutado (v0.0.13): via preferida + respaldo, definido en la
+    # instalacion/opciones.
+    route_cfg = route_cfg_from_entry(config_entry)
     
-    async_add_entities([DynamicPowerModeSelect(hass, ip_address, modbus_cfg)])
+    async_add_entities([DynamicPowerModeSelect(hass, ip_address, route_cfg)])
 
 class DynamicPowerModeSelect(SelectEntity):
     """Representation of Dynamic Power Mode selector entity."""
     
-    def __init__(self, hass, ip_address, modbus_cfg=None):
+    def __init__(self, hass, ip_address, route_cfg=None):
         """Initialize the select entity."""
         self._hass = hass
         self._ip_address = ip_address
-        self._modbus_cfg = modbus_cfg
+        self._route_cfg = route_cfg
         self._current_option = None
         self._attr_has_entity_name = True
         self._attr_options = DYNAMIC_POWER_MODE_OPTIONS
@@ -122,38 +118,24 @@ class DynamicPowerModeSelect(SelectEntity):
         self.async_write_ha_state()
 
     async def _set_dynamic_power_mode(self, mode_value: int):
-        """Set dynamic power mode: Modbus 6020 primero (readback 3028), HTTP de reserva."""
+        """Set dynamic power mode: registro 6020 (readback 3028), via preferida + respaldo."""
         if not self._ip_address:
             _LOGGER.error("IP address not available for DynamicPowerModeSelect")
             return
-            
-        via, detail = await try_modbus_first(self._modbus_cfg, 6020, mode_value, 3028)
-        if via == "modbus":
-            _LOGGER.info("Dynamic power mode %d: %s", mode_value, detail)
-            return
-        _LOGGER.debug("Dynamic power mode %d: %s; via HTTP local", mode_value, detail)
+        ip = self._ip_address
 
-        session = async_get_clientsession(self._hass)
-        url = f"http://{self._ip_address}/write/DynamicPowerMode={mode_value}"
-        try:
+        async def _http():
+            session = async_get_clientsession(self._hass)
+            url = f"http://{ip}/write/DynamicPowerMode={mode_value}"
             timeout = aiohttp.ClientTimeout(total=5, connect=2)
             async with session.get(url, timeout=timeout) as response:
                 response.raise_for_status()
                 response_text = await response.text()
-                
-                # Check if device returned an error
                 if response_text.strip().upper() == "ERROR":
-                    _LOGGER.error(f"Device returned ERROR when setting dynamic power mode to {mode_value}")
                     raise ValueError(f"Device rejected dynamic power mode value {mode_value}")
-        except asyncio.TimeoutError as err:
-            _LOGGER.error(f"Timeout setting dynamic power mode: {err}")
-            raise
-        except aiohttp.ClientError as err:
-            _LOGGER.error(f"HTTP error setting dynamic power mode: {err}")
-            raise
-        except Exception as err:
-            _LOGGER.error(f"Unexpected error setting dynamic power mode: {err}")
-            raise
+
+        via, detail = await execute_write(self._route_cfg, 6020, mode_value, 3028, _http)
+        _LOGGER.info("Dynamic power mode %d: %s", mode_value, detail)
 
     async def async_update(self):
         """Fetch the current state from the device."""
