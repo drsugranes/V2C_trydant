@@ -4,7 +4,7 @@
 
 ## Status: Testing
 - **Funcionamiento sin conexión a la nube:** toda la comunicación es con la red local; la telemetría del fabricante (v2c.cloud) no interviene en nada.
-- **Vías configurables (v0.0.13):** cada integración tiene una **vía preferida** (`modbus` por el conversor RS485/Ethernet DR134, o `wifi` = API HTTP local del cargador) y un **respaldo** opcional: si la preferida falla, la otra hace de reserva. Sin IP de conversor configurada, solo existe la vía wifi. Por defecto: preferida `modbus` si hay conversor, con respaldo wifi.
+- **Vías configurables (v0.0.13):** cada integración tiene una **vía preferida** (`modbus` por el conversor RTU/TCP (RS485/Ethernet), o `wifi` = API HTTP local del cargador) y un **respaldo** opcional: si la preferida falla, la otra hace de reserva. Sin IP de conversor configurada, solo existe la vía wifi. Por defecto: preferida `modbus` si hay conversor, con respaldo wifi.
 - **Documentación formal (español):** [documentacion/enrutado-y-configuracion.md](./documentacion/enrutado-y-configuracion.md)
 
 Basado en el trabajo de Rain1971, modificado y apoyado por un agente IA con OpenClaw.
@@ -44,7 +44,7 @@ If you want to use the price-based load control feature, you must install the fo
 
 - Franjas por defecto (lunes a viernes): 00:00 y 07:55, editables en `contracted_power_scheduler.py` (CONTRACTED_POWER_SCHEDULE).
 - Vías (v0.0.13): la misma preferencia/respaldo configurable que el resto. Registro 6021 (Modbus, por cable, sin tocar la WiFi del cargador) y HTTP local del cargador (vía wifi).
-- Opcional en la configuración de la integración: IP y puerto del DR134 (por defecto vacío = solo vía wifi; ej. `192.168.1.20:502`) + `via_preferida` (modbus|wifi) + `permitir_respaldo` (bool).
+- Opcional en la configuración de la integración: IP y puerto del conversor RTU/TCP (por defecto vacío = solo vía wifi; ej. `192.168.1.20:502`) + `via_preferida` (modbus|wifi) + `permitir_respaldo` (bool). Desde v0.0.15 todo esto (incluidas las IPs del cargador y del conversor) se puede cambiar después en **Opciones** (Configuración → V2C Trydan → Configurar) sin reinstalar y sin reinicio.
 - **Unidad del registro 6021 (fw 2.5.x):** el firmware 2.5.1 lo interpreta en unidades de 100 W (0.1 kW), no en vatios. La integración convierte sola (5200 W -> 52). En 2.4.4 el valor era en W; escribir 5200 en un 2.5.x dejo el cargador en 520000 W (incidente de 2026-12-04).
 - Ojo: con modo FV Exclusivo o Timed Power activo el cargador acepta 6021 pero no lo aplica y el readback 3029 devuelve -1; el log lo distingue de un fallo real. Un 3029 de 0 se trata como no fiable (documentado en 2.5.x) y cuenta el ACK de la escritura como aplicado; si 3029 devuelve un valor que no cuadra con lo escrito (en W ni en unidades de 100 W) se cae a HTTP.
 * Go to the v2C integration. Now, there are 29 entities. Press on settings and set:
@@ -55,7 +55,7 @@ If you want to use the price-based load control feature, you must install the fo
 * Restart Home Assistant
 # Entities:
 
-The following entities are created (column "Via/registro": how each one talks to the charger. **v0.0.13: reads and writes use the configured preferred path (Modbus RTU over TCP via the DR134 converter, or the charger's local HTTP API), with the other path as optional fallback** (default: Modbus if a converter IP is set):
+The following entities are created (column "Via/registro": how each one talks to the charger. **v0.0.13: reads and writes use the configured preferred path (Modbus RTU over TCP via the RS485/Ethernet converter, or the charger's local HTTP API), with the other path as optional fallback** (default: Modbus if a converter IP is set):
 
 | Entity                               | Type    | R/W  | Units        | Description                                    | Via / registro actual |
 | :--------------------------------- | :------ | :--- | :----------- | :--------------------------------------------- | :-------------------- |
@@ -93,7 +93,7 @@ The following entities are created (column "Via/registro": how each one talks to
 
 # Scheduled contracted power:
 
-The integration schedules the charger's **contracted power** (register 6021 via the configured preferred path: Modbus RTU through the DR134 converter, or the charger's local HTTP, with the other as optional fallback).
+The integration schedules the charger's **contracted power** (register 6021 via the configured preferred path: Modbus RTU through the RS485/Ethernet converter, or the charger's local HTTP, with the other as optional fallback).
 
 **Contract definition:** punta = Monday to Friday 8:00-24:00; valle = the rest of the hours (nights, weekends and holidays). Holidays are not considered for now. The change to punta fires at **07:55** instead of 8:00 for a small margin.
 

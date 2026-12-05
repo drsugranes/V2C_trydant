@@ -1,7 +1,7 @@
 """Enrutado de las vias de lectura/escritura: preferencia y respaldo.
 
 Dos vias disponibles:
-- "modbus": Modbus RTU sobre TCP a traves del conversor DR134 (RS485 ->
+- "modbus": Modbus RTU sobre TCP a traves de un conversor RTU/TCP (RS485 ->
   Ethernet). Requiere IP del conversor configurada.
 - "wifi": API HTTP local del cargador (interfaz WiFi). Siempre disponible.
 

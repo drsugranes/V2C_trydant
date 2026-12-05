@@ -30,7 +30,7 @@ DATA_SCHEMA = vol.Schema(
             CONF_DR134_HOST,
             description={
                 "suggested_value": DR134_HOST_DEFAULT,
-                "description": "IP del conversor RTU/TCP (DR134); vacio = usar solo la via wifi",
+                "description": "IP del conversor RTU/TCP (RS485 a Ethernet); vacio = usar solo la via wifi",
             },
         ): str,
         vol.Optional(
@@ -40,7 +40,7 @@ DATA_SCHEMA = vol.Schema(
             CONF_VIA_PREFERIDA,
             description={
                 "suggested_value": VIA_PREFERIDA_DEFAULT,
-                "description": "via preferida: modbus (cable DR134) o wifi (HTTP del cargador)",
+                "description": "via preferida: modbus (cable, conversor RTU/TCP) o wifi (HTTP del cargador)",
             },
         ): vol.In([VIA_MODBUS, VIA_WIFI]),
         vol.Required(
@@ -118,6 +118,15 @@ class V2CtrydanOptionsFlowHandler(config_entries.OptionsFlowWithConfigEntry):
         """Initialize options flow."""
         super().__init__(config_entry)
         data = config_entry.data
+        self.current_ip = config_entry.options.get(
+            CONF_IP_ADDRESS, data.get(CONF_IP_ADDRESS, "")
+        )
+        self.current_host = config_entry.options.get(
+            CONF_DR134_HOST, data.get(CONF_DR134_HOST, DR134_HOST_DEFAULT)
+        )
+        self.current_port = config_entry.options.get(
+            CONF_DR134_PORT, data.get(CONF_DR134_PORT, DR134_PORT_DEFAULT)
+        )
         self.current_kwh_per_100km = config_entry.options.get(CONF_KWH_PER_100KM, 20.8)
         self.current_precio_luz = config_entry.options.get(CONF_PRECIO_LUZ, "sensor.pvpc")
         self.current_via = config_entry.options.get(
@@ -135,6 +144,23 @@ class V2CtrydanOptionsFlowHandler(config_entries.OptionsFlowWithConfigEntry):
         options_schema = vol.Schema(
             {
                 vol.Required(
+                    CONF_IP_ADDRESS,
+                    description={
+                        "suggested_value": self.current_ip,
+                        "description": "IP del cargador (via wifi / API HTTP local)",
+                    },
+                ): str,
+                vol.Optional(
+                    CONF_DR134_HOST,
+                    description={
+                        "suggested_value": self.current_host,
+                        "description": "IP del conversor RTU/TCP (via modbus); vacio = solo la via wifi",
+                    },
+                ): str,
+                vol.Optional(
+                    CONF_DR134_PORT, description={"suggested_value": self.current_port}
+                ): vol.Coerce(int),
+                vol.Required(
                     CONF_KWH_PER_100KM, description={"suggested_value": self.current_kwh_per_100km}
                 ): vol.Coerce(float),
                 vol.Optional(
@@ -144,7 +170,7 @@ class V2CtrydanOptionsFlowHandler(config_entries.OptionsFlowWithConfigEntry):
                     CONF_VIA_PREFERIDA,
                     description={
                         "suggested_value": self.current_via,
-                        "description": "via preferida: modbus (cable DR134) o wifi (HTTP del cargador)",
+                        "description": "via preferida: modbus (cable, conversor RTU/TCP) o wifi (HTTP del cargador)",
                     },
                 ): vol.In([VIA_MODBUS, VIA_WIFI]),
                 vol.Required(

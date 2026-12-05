@@ -1,4 +1,4 @@
-# V2C Trydan para Home Assistant: enrutado de vías y configuración (v0.0.13)
+# V2C Trydan para Home Assistant: enrutado de vías y configuración (v0.0.15)
 
 Documento formal en español de la integración `v2c_trydan`. Describe cómo
 habla la integración con el cargador V2C trydan, qué se configura y dónde,
@@ -11,8 +11,8 @@ telemetría del fabricante (v2c.cloud) no interviene en ningún momento.
 
 Dispone de dos vías de comunicación:
 
-- **`modbus`**: Modbus RTU sobre TCP a través del conversor RS485/Ethernet
-  (DR134). Va por cable, sin tocar la WiFi del cargador. Requiere la IP del
+- **`modbus`**: Modbus RTU sobre TCP a través de un conversor RTU/TCP
+  (RS485/Ethernet). Va por cable, sin tocar la WiFi del cargador. Requiere la IP del
   conversor configurada.
 - **`wifi`**: API HTTP local del cargador (interfaz WiFi del propio trydan).
   Siempre disponible si el cargador responde en la red.
@@ -27,7 +27,7 @@ Desde la v0.0.13 la vía a usar no es fija: cada instalación elige una
 | Campo            | Tipo  | Descripción                                                                                   |
 | :--------------- | :---- | :-------------------------------------------------------------------------------------------- |
 | `ip_address`     | str   | IP del cargador (vía wifi). **Obligatorio.**                                                 |
-| `dr134_host`     | str   | IP del conversor DR134 (vía modbus). **Vacío = solo vía wifi.**                               |
+| `dr134_host`     | str   | IP del conversor RTU/TCP (vía modbus). **Vacío = solo vía wifi.**                             |
 | `dr134_port`     | int   | Puerto TCP del conversor. Por defecto `502`.                                                 |
 | `via_preferida`  | str   | `modbus` o `wifi`. Por defecto `modbus`.                                                     |
 | `permitir_respaldo` | bool | Usar la otra vía como reserva si la preferida falla. Por defecto `sí`.                       |
@@ -53,20 +53,28 @@ contratada y el programador de franjas.
 
 ### 2.3 Opciones (post-instalación)
 
+En **Configuración → V2C Trydan → Configurar** (flow de opciones) se pueden
+cambiar todos los parámetros, sin reinstalar:
+
 | Campo              | Tipo  | Descripción                                                        |
 | :----------------- | :---- | :----------------------------------------------------------------- |
+| `ip_address`       | str   | IP del cargador (vía wifi). **Obligatorio.**                       |
+| `dr134_host`       | str   | IP del conversor RTU/TCP (vía modbus). **Vacío = solo vía wifi.**  |
+| `dr134_port`       | int   | Puerto TCP del conversor. Por defecto `502`.                       |
 | `kwh_per_100km`    | float | Consumo del vehículo. Por defecto `20.8`.                          |
 | `precio_luz`       | str   | Entidad de precio (p. ej. `sensor.pvpc`).                          |
 | `via_preferida`    | str   | `modbus` o `wifi`.                                                 |
 | `permitir_respaldo`| bool  | Respaldo con la otra vía.                                          |
 
-Las opciones tienen prioridad sobre los datos de instalación.
+Las opciones tienen prioridad sobre los datos de instalación. Al guardar, la
+integración se recarga sola y los cambios (incluidas las IPs) aplican **sin
+reiniciar Home Assistant** (v0.0.15).
 
 ## 3. Vías y registros
 
 ### 3.1 Vía modbus
 
-- Conversor DR134 como tubería transparente: dentro del socket TCP van tramas
+- El conversor RTU/TCP es una tubería transparente: dentro del socket TCP van tramas
   RTU (esclavo + función + datos + CRC16), no Modbus TCP.
 - Esclavo: dirección RS485 del cargador, `20` por defecto (valor de fábrica).
 - Latencia medida: 430-620 ms por transacción (tick de servicio del firmware).
@@ -151,7 +159,9 @@ Desde la v0.0.12 (Modbus primero, HTTP siempre de reserva) a la v0.0.13
   hacer: los valores por defecto (preferida `modbus`, respaldo `sí`)
   reproducen el comportamiento anterior.
 - Si queréis priorizar la WiFi del cargador y usar Modbus solo de reserva,
-  cambiad `via_preferida` a `wifi` en **Opciones** y reiniciad.
+  cambiad `via_preferida` a `wifi` en **Opciones** (se aplica al guardar).
+- Las IPs (cargador y conversor) también se pueden cambiar en **Opciones**,
+  sin reinstalar (v0.0.15).
 - Si el conversor deja de estar disponible y no hay respaldo, la operación
   fallará (en vez de caer a WiFi): revisad el log.
 
@@ -159,6 +169,6 @@ Desde la v0.0.12 (Modbus primero, HTTP siempre de reserva) a la v0.0.13
 
 - Toda la comunicación es local. No se envía nada a v2c.cloud ni a ningún
   otro servicio externo.
-- La dirección IP del conversor DR134 es una IP privada de la red del
+- La dirección IP del conversor es una IP privada de la red del
   usuario; **no debe** aparecer como valor por defecto en el código (en la
   v0.0.13 el defecto es vacío) ni en el repositorio.

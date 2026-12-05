@@ -19,7 +19,7 @@ Si el valor cambia mientras su franja esta activa, se aplica al momento
 Vias de escritura (v0.0.13):
 Se intenta la via preferida (modbus o wifi) y, si permitir_respaldo esta
 activo, la otra via hace de reserva solo si la preferida falla:
-- modbus: Modbus RTU sobre TCP a traves del conversor DR134, registro 6021,
+- modbus: Modbus RTU sobre TCP a traves del conversor RTU/TCP, registro 6021,
   eco 3029. Va por cable, sin tocar la WiFi del cargador.
 - wifi: HTTP local del cargador (interfaz WiFi). Siempre disponible.
 Si la preferida es wifi y Modbus no esta configurado, solo existe wifi.

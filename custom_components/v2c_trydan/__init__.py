@@ -41,7 +41,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     
     # Enrutado (v0.0.13): via preferida (modbus o wifi) + respaldo, definido
     # en la instalacion/opciones. La via wifi es la API HTTP local del
-    # cargador; la de modbus, el conversor DR134 por cable.
+    # cargador; la de modbus, el conversor RTU/TCP por cable.
     route_cfg = route_cfg_from_entry(entry)
     ip_address = route_cfg["ip"] or entry.data[CONF_IP_ADDRESS]
     
@@ -176,6 +176,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.services.async_register(DOMAIN, "set_min_intensity_slider", set_min_intensity_slider)
     hass.services.async_register(DOMAIN, "set_max_intensity_slider", set_max_intensity_slider)
     hass.services.async_register(DOMAIN, "set_dynamic_power_mode_slider", set_dynamic_power_mode_slider)
+
+    # Los cambios de opciones (IPs, via preferida, respaldo, consumo) exigen
+    # reconstruir coordinador y programador: al guardar opciones se recarga la
+    # entrada, sin reinicio de Home Assistant.
+    async def _async_options_updated(config_entry: ConfigEntry) -> None:
+        _LOGGER.info("Opciones actualizadas: recargando la entrada")
+        await hass.config_entries.async_reload(config_entry.entry_id)
+
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
     return True
 

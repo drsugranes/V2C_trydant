@@ -11,7 +11,7 @@ DR134_HOST_DEFAULT = ""
 DR134_PORT_DEFAULT = 502
 
 # Vias de lectura/escritura (v0.0.13): preferencia y respaldo.
-# - via_preferida: "modbus" (cable, via conversor DR134) o "wifi" (API local).
+# - via_preferida: "modbus" (cable, via conversor RTU/TCP) o "wifi" (API local).
 # - permitir_respaldo: si la preferida falla, usar la otra como reserva.
 CONF_VIA_PREFERIDA = "via_preferida"
 CONF_PERMITIR_RESPALDO = "permitir_respaldo"

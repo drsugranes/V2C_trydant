@@ -1,6 +1,6 @@
 """V2C Trydan: transporte Modbus RTU sobre TCP y primitivas genericas.
 
-El conversor DR134 (RS485 -> Ethernet) es una tuberia transparente: NO traduce
+El conversor RTU/TCP (RS485 -> Ethernet) es una tuberia transparente: NO traduce
 a Modbus TCP (MBAP). Dentro del socket van tramas RTU tal cual:
 esclavo + funcion + datos + CRC16, y el esclavo es la direccion RS485 del
 cargador (20 por defecto, valor de fabrica).

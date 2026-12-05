@@ -86,7 +86,7 @@ Se crean las siguientes entidades:
 
 # Programador de potencia contratada:
 
-La integración programa la **potencia contratada** del cargador (registro 6021, por la vía preferida configurada: Modbus RTU a través del conversor DR134 o HTTP local, con la otra vía de reserva según `via_preferida`/`permitir_respaldo`).
+La integración programa la **potencia contratada** del cargador (registro 6021, por la vía preferida configurada: Modbus RTU a través del conversor RTU/TCP (RS485/Ethernet) o HTTP local, con la otra vía de reserva según `via_preferida`/`permitir_respaldo`).
 
 **Definición del contrato:** punta = lunes a viernes, 8:00-24:00; valle = el resto de horas (noches, fines de semana y festivos). De momento no se consideran los festivos. El cambio a punta se dispara a las **07:55** en vez de las 8:00 para tener margen.
 

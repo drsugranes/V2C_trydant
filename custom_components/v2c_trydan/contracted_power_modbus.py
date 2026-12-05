@@ -1,6 +1,6 @@
 """Escribe la potencia contratada (registro 6021) por Modbus RTU sobre TCP.
 
-El conversor DR134 es una tuberia transparente: no traduce la cabecera MBAP
+El conversor RTU/TCP es una tuberia transparente: no traduce la cabecera MBAP
 a RTU, asi que dentro del socket TCP se envian tramas RTU (esclavo + funcion
 + datos + CRC16). El cargador atiende en la direccion de esclavo 20, su
 valor de fabrica por RS485.
