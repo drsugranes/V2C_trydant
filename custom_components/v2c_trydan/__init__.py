@@ -180,9 +180,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Los cambios de opciones (IPs, via preferida, respaldo, consumo) exigen
     # reconstruir coordinador y programador: al guardar opciones se recarga la
     # entrada, sin reinicio de Home Assistant.
-    async def _async_options_updated(config_entry: ConfigEntry) -> None:
+    async def _async_options_updated(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
         _LOGGER.info("Opciones actualizadas: recargando la entrada")
-        await hass.config_entries.async_reload(config_entry.entry_id)
+        hass.async_create_task(hass.config_entries.async_reload(config_entry.entry_id))
 
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 

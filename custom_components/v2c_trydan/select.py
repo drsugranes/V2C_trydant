@@ -4,12 +4,11 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import logging
 import aiohttp
-import asyncio
 import json
 import re
 
 from . import DOMAIN
-from .via import execute_write, route_cfg_from_entry
+from .via import execute_read, execute_write, route_cfg_from_entry
 from .const import (
     CONF_DR134_HOST,
     CONF_DR134_PORT,
@@ -138,30 +137,59 @@ class DynamicPowerModeSelect(SelectEntity):
         _LOGGER.info("Dynamic power mode %d: %s", mode_value, detail)
 
     async def async_update(self):
-        """Fetch the current state from the device."""
+        """Fetch the current state from the device (via preferida + respaldo).
+
+        Modbus: registro 3028 (eco de 6020, DynamicPowerMode). WiFi: HTTP
+        local /RealTimeData, campo DynamicPowerMode.
+        """
         if not self._ip_address:
             return
-            
-        session = async_get_clientsession(self._hass)
-        url = f"http://{self._ip_address}/RealTimeData"
-        try:
+        ip = self._ip_address
+        cfg = self._route_cfg or {}
+
+        async def _modbus():
+            host = str(cfg.get("host") or "").strip()
+            if not host:
+                raise ValueError("sin IP de conversor")
+            from .modbus_io import DEFAULT_UNIT, read_floats
+            return (await read_floats(
+                host,
+                int(cfg.get("port", 502)),
+                int(cfg.get("unit", DEFAULT_UNIT)),
+                3028, 1,
+            ))[0]
+
+        async def _http():
+            session = async_get_clientsession(self._hass)
+            url = f"http://{ip}/RealTimeData"
             timeout = aiohttp.ClientTimeout(total=5, connect=2)
             async with session.get(url, timeout=timeout) as response:
                 response.raise_for_status()
-                
-                # Handle firmware response issues
                 text = await response.text()
                 content_type = response.headers.get('content-type', '')
-                data = _parse_response_json(text, content_type)
-                
-                # Get the DynamicPowerMode value from the response
-                dynamic_power_mode = data.get("DynamicPowerMode")
-                if dynamic_power_mode is not None and 0 <= dynamic_power_mode <= 5:
-                    self._current_option = self._attr_options[dynamic_power_mode]
-                else:
-                    _LOGGER.warning(f"Invalid DynamicPowerMode value: {dynamic_power_mode}")
-                    
-        except (asyncio.TimeoutError, aiohttp.ClientError, ValueError) as err:
-            _LOGGER.error(f"Error fetching dynamic power mode: {err}")
-        except Exception as err:
-            _LOGGER.error(f"Unexpected error fetching dynamic power mode: {err}")
+            data = _parse_response_json(text, content_type)
+            value = data.get("DynamicPowerMode")
+            if value is None:
+                raise ValueError("sin DynamicPowerMode en la respuesta")
+            return value
+
+        try:
+            via, mode = await execute_read(self._route_cfg, _modbus, _http)
+        except RuntimeError as err:
+            _LOGGER.error(f"Error leyendo el modo de potencia dinamica: {err}")
+            return
+        except Exception as err:  # noqa: BLE001 - log y sin estado viejo
+            _LOGGER.error(
+                f"Error inesperado leyendo el modo de potencia dinamica: "
+                f"{type(err).__name__}: {err}"
+            )
+            return
+        try:
+            mode_int = int(mode)
+        except (TypeError, ValueError):
+            _LOGGER.warning(f"Valor invalido de DynamicPowerMode: {mode!r} ({via})")
+            return
+        if 0 <= mode_int <= 5:
+            self._current_option = self._attr_options[mode_int]
+        else:
+            _LOGGER.warning(f"Valor invalido de DynamicPowerMode: {mode} ({via})")

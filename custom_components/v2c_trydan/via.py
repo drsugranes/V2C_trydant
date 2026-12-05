@@ -124,3 +124,37 @@ async def execute_write(route_cfg: dict | None, write_ref: int, value: int,
             else:
                 return via, "escritura HTTP local"
     raise RuntimeError("No se pudo completar la escritura: " + "; ".join(errors))
+
+
+async def execute_read(route_cfg: dict | None, modbus_reader, http_reader) -> tuple:
+    """Lee un valor por las vias en orden; se detiene en la primera que funcione.
+
+    modbus_reader: async callable() sin argumentos que devuelve el valor leido
+    por Modbus (vía conversor RTU/TCP).
+    http_reader: async callable() sin argumentos que devuelve el valor leido
+    por HTTP local (vía wifi).
+    Devuelve (via, value). Lanza RuntimeError si ninguna via lo consigue.
+    """
+    cfg = route_cfg or {}
+    order = via_order(cfg)
+    errors = []
+    for via in order:
+        if via == VIA_MODBUS:
+            host = str(cfg.get("host") or "").strip()
+            if not host:
+                errors.append("Modbus: sin IP de conversor")
+                continue
+            try:
+                value = await modbus_reader()
+            except Exception as exc:  # noqa: BLE001 - si queda via, se intenta
+                errors.append(f"Modbus: {exc}")
+            else:
+                return via, value
+        else:  # VIA_WIFI
+            try:
+                value = await http_reader()
+            except Exception as exc:  # noqa: BLE001 - si queda via, se intenta
+                errors.append(f"HTTP local: {exc}")
+            else:
+                return via, value
+    raise RuntimeError("No se pudo completar la lectura: " + "; ".join(errors))

@@ -17,6 +17,6 @@
     "tenacity>=8.0.0"
   ],
   "ssdp": [],
-  "version": "0.0.16",
+  "version": "0.0.17",
   "zeroconf": []
 }
