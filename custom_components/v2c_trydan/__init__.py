@@ -71,7 +71,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Vias: preferida (modbus o wifi) + respaldo, segun la configuracion.
     hass.data[DOMAIN].setdefault("_scheduler_stops", {})
     hass.data[DOMAIN]["_scheduler_stops"][entry.entry_id] = start_contracted_power_scheduler(
-        hass, ip_address, modbus=route_cfg
+        hass, ip_address, route_cfg=route_cfg
     )
 
     async def set_min_intensity(call: ServiceCall):
