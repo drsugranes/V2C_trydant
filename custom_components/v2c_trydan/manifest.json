@@ -14,10 +14,9 @@
   "issue_tracker": "https://github.com/drsugranes/V2C_trydant/issues",
   "quality_scale": "internal",
   "requirements": [
-    "aiohttp>=3.8.0",
     "tenacity>=8.0.0"
   ],
   "ssdp": [],
-  "version": "0.0.13",
+  "version": "0.0.14",
   "zeroconf": []
 }
