@@ -56,6 +56,10 @@ class V2CtrydanDataUpdateCoordinator(DataUpdateCoordinator):
         # registro (ID, SSID, ...) y del 3029, no fiable en 2.5.x.
         self._route_cfg = route_cfg
         self._last_via = None
+        # Ultimo ContractedPower valido visto (3029 no fiable en fw 2.5.x; el
+        # backfill WiFi es opcional y puntualmente fallido). Valor fijado que
+        # cambia rara vez: no debe parpadear a 0 por un fallo puntual de WiFi.
+        self._last_contracted_power = None
 
         super().__init__(
             hass, 
@@ -139,6 +143,19 @@ class V2CtrydanDataUpdateCoordinator(DataUpdateCoordinator):
                         via_used = "modbus+http"
                     except Exception:  # noqa: BLE001 - la WiFi no es requisito
                         pass
+                # 3029 no fiable en fw 2.5.x: si la lectura (modbus o backfill)
+                # da 0/None, mantener el ultimo valor valido. La potencia
+                # contratada la fija HA (escribe 6021) y cambia rara vez; un
+                # fallo puntual de la WiFi no debe hacerla parpadear a 0.
+                cp = modbus_data.get("ContractedPower")
+                if isinstance(cp, (int, float)) and cp > 0:
+                    self._last_contracted_power = cp
+                elif cp in (0, -1, None) and self._last_contracted_power is not None:
+                    modbus_data["ContractedPower"] = self._last_contracted_power
+                    _LOGGER.debug(
+                        "ContractedPower: lectura sin valor (0/None); se mantiene "
+                        "el ultimo valido (%d W)", self._last_contracted_power
+                    )
                 modbus_data["_via"] = via_used
                 self._on_success(via_used)
                 return modbus_data

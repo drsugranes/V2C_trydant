@@ -7,7 +7,7 @@
   ],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/drsugranes/V2C_trydant/blob/main/README.md",
+  "documentation": "https://github.com/drsugranes/V2C_trydant",
   "homekit": {},
   "integration_type": "device",
   "iot_class": "local_polling",
@@ -17,6 +17,6 @@
     "tenacity>=8.0.0"
   ],
   "ssdp": [],
-  "version": "0.0.17",
+  "version": "0.0.18",
   "zeroconf": []
 }
